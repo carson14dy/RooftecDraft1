@@ -10,7 +10,9 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import type { MemberRole } from "../../../lib/viewer";
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import { focusMenu, menuKey } from "../../../kit/Menu";
+import type { WarningView } from "../../../lib/acknowledge";
 import { syncModal, trapTab } from "../../../kit/Sheet";
 import { useOnline } from "../../../shell/hooks";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Measure";
@@ -46,6 +48,8 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
   const [scope, setScope] = useState<{ id: string } | null>(null);
   // The one shared reason for edges and counts that replace values on file (the sheet has no reason field of its own).
   const [asking, setAsking] = useState(false);
+  // The server's warnings for the save that just went out (a correction with no reason, a hidden condition with no photo): shown with an Acknowledge, which saves again.
+  const [ackAsk, setAckAsk] = useState<{ warnings: WarningView[]; reason?: string } | null>(null);
   const [picker, setPicker] = useState<Picker | null>(null);
   const pressing = useRef(false);
   // A Save runs once at a time: a second press before the first renders (a double click) would send a keyless write twice.
@@ -63,6 +67,7 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
     if (ticket.current.done.length > 0) void fresh();
     ticket.current = newTicket();
     setAsking(false);
+    setAckAsk(null);
     setSheet(NO_SHEET);
     const el = opener.current;
     opener.current = null;
@@ -97,6 +102,10 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
     if (r.kind === "errors") {
       setSheet((x) => ({ ...x, busy: false, E: r.E, msg: r.msg }));
       setTimeout(() => document.getElementById(r.msg ? "pg-msg" : `pg-f-${Object.keys(r.E).find((k) => r.E[k])}`)?.focus(), 0);
+    } else if (r.kind === "warnings") {
+      setSheet((x) => ({ ...x, busy: false }));
+      setAckAsk({ warnings: r.warnings, ...(reason === undefined ? {} : { reason }) });
+      return { ok: false, status: 409, code: "acknowledge_required", message: "" };
     } else if (r.kind === "reason") {
       setSheet((x) => ({ ...x, busy: false }));
       setAsking(true);
@@ -265,7 +274,7 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
     syncModal(false);
     if (!asking) setTimeout(() => document.getElementById(DIALOG_FOCUS[pop] ?? "")?.focus(), 0);
     const key = (e: KeyboardEvent) => {
-      if (asking || picker) return; // the reason dialog or the photo picker on top takes the keys
+      if (asking || picker || ackAsk) return; // the reason dialog, the warnings or the photo picker on top takes the keys
       if (e.key === "Escape") closeSheet();
       else if (e.key === "Tab") trapTab(e, false);
     };
@@ -274,7 +283,7 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
       document.removeEventListener("keydown", key);
       setTimeout(() => syncModal(false), 0);
     };
-  }, [pop, closeSheet, asking, picker]);
+  }, [pop, closeSheet, asking, picker, ackAsk]);
 
   const scoped = scope && body ? findSection(body, scope.id) : null;
   const loading = data.head === "loading" || data.inspection === "loading";
@@ -328,6 +337,7 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
                   hint={t("One reason covers every value that is replaced. The old values stay in the history.")}
                   confirm={t("Save the changes")}
                   empty={t("Say why it changes.")}
+                  optional={t("A reason is asked for, but you can leave it blank: you are then asked to acknowledge that none was given.")}
                   closeLabel={t("Close replace values on file")}
                   zone={zone}
                   latest={async () => {
@@ -338,6 +348,29 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
                   onClose={() => setAsking(false)}
                   onDone={() => setAsking(false)}
                 />
+              ) : null}
+              {ackAsk ? (
+                <div className="sh-modal">
+                  <div className="sh-scrim" aria-hidden="true" onClick={() => setAckAsk(null)} />
+                  <div className="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-ack-h" style={{ width: "420px" }}>
+                    <div className="sh-dlgh">
+                      <h2 id="pg-ack-h" tabIndex={-1}>{t("Check before saving")}</h2>
+                    </div>
+                    <AcknowledgeWarnings
+                      warnings={ackAsk.warnings}
+                      busy={sheet.busy}
+                      onAcknowledge={(fp) => {
+                        ticket.current.ack = [...ticket.current.ack, fp];
+                        const again = ackAsk.reason;
+                        setAckAsk(null);
+                        void save(again);
+                      }}
+                    />
+                    <div className="sh-acts">
+                      <button type="button" className="sv-btn sv-f" onClick={() => setAckAsk(null)}>{t("Cancel")}</button>
+                    </div>
+                  </div>
+                </div>
               ) : null}
             </>,
             host,
@@ -385,6 +418,8 @@ function ReasonDialog(p: {
   hint: string;
   confirm: string;
   empty: string;
+  /** Set when the reason may be left blank: the sentence that says so (the server then warns, and Acknowledge records that none was given). */
+  optional?: string;
   closeLabel: string;
   zone: string;
   submit: (reason: string) => Promise<Done>;
@@ -415,13 +450,13 @@ function ReasonDialog(p: {
   }, []);
   const confirm = async () => {
     if (busy) return;
-    if (!reason.trim()) return setErr(p.empty);
+    if (!reason.trim() && p.optional === undefined) return setErr(p.empty);
     setBusy(true);
     const r = await p.submit(reason.trim());
     setBusy(false);
     if (r.ok) p.onDone();
     else if (isStale(r)) setStale({ changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null });
-    else setErr(r.message);
+    else if (r.code !== "acknowledge_required") setErr(r.message); // the warnings are shown over this dialog, with their Acknowledge
   };
   const take = async (keepText: boolean) => {
     setBusy(true);
@@ -462,6 +497,7 @@ function ReasonDialog(p: {
           <textarea className="sv-fld sv-f kit-ta" value={reason} aria-invalid={err ? "true" : "false"} onChange={(e) => { setReason(e.target.value); setErr(""); }} />
         </label>
         <p className="kit-p kit-muted">{p.hint}</p>
+        {p.optional ? <p className="kit-p kit-muted">{p.optional}</p> : null}
         {err ? (
           <p className="sv-err" role="alert">
             {err}

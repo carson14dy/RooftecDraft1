@@ -74,6 +74,7 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
 import { storedLegal } from "./settings";
+import { SAMPLE_PRICES_NOTE, projectIsSample } from "./sample-prices";
 import { renderContractPaperPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "./agreement-pdf";
 import { footerFits, textPdf } from "./pdf";
 import { type Auth, resolveActor } from "./auth";
@@ -1329,8 +1330,9 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const contractJson = contractPaperToCanonical(built.contract, built.contractPrinted);
     const printedNotice = built.noticePrinted;
     const noticeJson = noticePaperToCanonical(built, printedNotice);
-    const contractPdf = renderContractPaperPdf(built.contractPrinted, agreementId, built.footerText, built.language);
-    const noticePdf = renderNoticePaperPdf(printedNotice, agreementId, built.footerText, built.language);
+    const sampleNote = (await projectIsSample(c, v.project_id)) ? SAMPLE_PRICES_NOTE : undefined;
+    const contractPdf = renderContractPaperPdf(built.contractPrinted, agreementId, built.footerText, built.language, sampleNote);
+    const noticePdf = renderNoticePaperPdf(printedNotice, agreementId, built.footerText, built.language, sampleNote);
     await c.query(
       `insert into agreement (id, company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version,
          rules_pack_sha256, rules_pack_counsel, time_zone, paper_of_record, owner_check_source, owner_checked_on, contract_sha256, notice_sha256,
@@ -1829,7 +1831,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const unprintable = agreementUnprintable(record);
     if (unprintable.length > 0) throw new HttpError(409, "unprintable_text", "The execution record cannot print some of this text.", { fields: unprintable });
     const recordJson = executionRecordToCanonical(record);
-    const recordPdf = renderExecutionRecordPdf(record);
+    const recordPdf = renderExecutionRecordPdf(record, (await projectIsSample(c, a.project_id)) ? SAMPLE_PRICES_NOTE : undefined);
     await insertDocument(c, id, "execution_record", record.schema, recordJson, recordPdf);
     const { rows: moved } = await c.query(
       "update agreement set state = 'executed', execution_key = $1, acceptance_evidence_id = $2 where id = $3 and revision = $4 returning id",

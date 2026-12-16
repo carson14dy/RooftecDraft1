@@ -43,13 +43,14 @@ export interface HiddenIn {
 }
 
 /** PG-HC: report a hidden condition. At least one photo of the job goes with it (the server writes them in the same transaction). Sheets is a whole number. */
-export async function reportHidden(f: Fetch, projectId: string, v: HiddenIn): Promise<Done> {
+export async function reportHidden(f: Fetch, projectId: string, v: HiddenIn, acknowledge: readonly string[] = []): Promise<Done> {
   if (!v.what) return refuse(t("Choose what you found."));
-  if (v.photoIds.length < 1) return refuse(t("Add at least one photo of it first."));
+  // No photo is a warning from the server (Acknowledge records it without one), not a stop here.
   if (v.sheets !== null && (!Number.isInteger(v.sheets) || v.sheets < 0)) return refuse(t("Enter how many sheets, as a whole number like 2."));
   const note = clean(v.note);
   return send(f, "POST", `/api/projects/${projectId}/inspection/hidden-condition`, {
     what: v.what, sectionId: v.sectionId, ...(v.sheets === null ? {} : { sheets: v.sheets }), ...(note ? { note } : {}), photoIds: [...new Set(v.photoIds)], ...(v.supersedesId ? { supersedesId: v.supersedesId } : {}),
+    ...(acknowledge.length ? { acknowledge: [...acknowledge] } : {}),
   });
 }
 

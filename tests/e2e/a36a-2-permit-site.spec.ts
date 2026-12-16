@@ -169,7 +169,7 @@ test("the Owner's page draws the permit card without a record, and records the p
   }
 });
 
-test("the Owner records 'No permit needed' with a reason; the sheet holds it without one", async ({ browser }) => {
+test("the Owner records 'No permit needed' with a reason; without one the page warns and saves nothing until Acknowledge", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 4);
   try {
     await page.goto(`/projects/${projectId}/production`);
@@ -177,7 +177,9 @@ test("the Owner records 'No permit needed' with a reason; the sheet holds it wit
     const sheet = sheetOf(page, "Record permit");
     await sheet.getByRole("button", { name: "No", exact: true }).click();
     await sheet.getByRole("button", { name: "Record", exact: true }).click();
-    await expect(sheet).toContainText("Say why no permit is needed.");
+    // Gates 3: no reason is the server's warning with an Acknowledge, not the sheet's refusal; nothing is saved until it is acknowledged.
+    await expect(page.getByText('"No permit needed" is kept with a reason, and none is given.')).toBeVisible();
+    await expect(page.getByRole("button", { name: "Acknowledge", exact: true })).toBeVisible();
     expect((await permitRead()).permit.permitRequired).toBe("yes");
     await sheet.locator("#pg-f-reason").fill("Synthetic: repair only, no tear-off");
     await sheet.getByRole("button", { name: "Record", exact: true }).click();
@@ -260,7 +262,7 @@ test("the Owner records a site review; an install entry that moved under the she
     await expect(siteCard(page)).toContainText("Weather OK · site not OK · Power line over the drive");
     await expect(siteCard(page)).toContainText("Reviewed by A36a2 Owner");
 
-    // The install entry is cancelled (a new head) while the sheet is open: the server answers 409 and the page shows its sentence and reads again; the cancelled entry then has no review control.
+    // The install entry is cancelled (a new head) while the sheet is open: the server answers 409 and the page shows its sentence and reads again; the cancelled entry keeps its review control (a review on it warns).
     await siteCard(page).getByRole("button", { name: "Record site review…" }).click();
     const again = sheetOf(page, "Site review");
     await again.getByLabel("Weather OK").check();
@@ -272,7 +274,8 @@ test("the Owner records a site review; an install entry that moved under the she
     await expect(again).toContainText("A site review is of the current install entry, and the schedule has moved; reload and try again.");
     expect(((await readinessOf()).siteReviews as unknown[]).length).toBe(1);
     await again.getByRole("button", { name: "Cancel" }).click();
-    await expect(siteCard(page).getByRole("button", { name: "Record site review…" })).toHaveCount(0);
+    // Gates 3: a cancelled install entry no longer hides the control; recording on it is the server's warning (site_review.cancelled_entry).
+    await expect(siteCard(page).getByRole("button", { name: "Record site review…" })).toHaveCount(1);
     // The install is scheduled again (the same dates, with a reason) so the next tests have an entry to review.
     await ok("POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: randomUUID(), kind: "install", expectedHeadEntryId: cancelled.entry.id, startsOn: entry.startsOn, endsOn: entry.endsOn, status: "tentative", rescheduleReason: "customer" });
   } finally {

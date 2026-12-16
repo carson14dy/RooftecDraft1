@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { effectiveEngineSettings, seamSettingsFor } from "../../server/settings";
 import { withTenant } from "../../server/db";
-import { createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { createWorld, hasDatabase, newProject, type Member, type World } from "./helpers";
 import { syntheticFull } from "./quote-helpers";
 
 // A49: the Settings page's server side. Synthetic values only (example.test). Needs TEST_DATABASE_URL (PostgreSQL with PostGIS).
@@ -11,8 +11,10 @@ describe.skipIf(!hasDatabase)("A49: Settings server side", () => {
   let admin: Member;
   let pm: Member;
   let gc: Member;
+  let jobId: string;
   beforeAll(async () => {
     w = await createWorld();
+    jobId = (await newProject(w, w.ownerA, "49 Settings St")).projectId;
     admin = await w.addMember(w.companyA, "owner_admin", "admin-a49@example.test");
     pm = await w.addMember(w.companyA, "project_manager", "pm-a49@example.test");
     gc = await w.addMember(w.companyA, "general_contractor", "gc-a49@example.test");
@@ -49,15 +51,15 @@ describe.skipIf(!hasDatabase)("A49: Settings server side", () => {
   });
 
   it("a written rate is the value the quote and the clocks read next, history and restore included", async () => {
-    const rate = async () => (await tenant((c) => effectiveEngineSettings(c))).basePerSquare.cash;
+    const rate = async () => (await tenant((c) => effectiveEngineSettings(c, jobId))).basePerSquare.cash;
     const signed = await rate();
     expect((await w.request(w.ownerA, "PUT", "/api/rates/PRC-1", { value: "399.00" })).status).toBe(201);
     expect(await rate()).not.toEqual(signed);
     expect((await w.request(w.ownerA, "GET", "/api/company/rates")).body.custom).toContain("PRC-1");
     // The clocks' and test world's seam reads the same stored price on top of its own settings.
     const seam = syntheticFull("a49");
-    const seamed = await tenant((c) => seamSettingsFor(seam)(c));
-    expect(seamed.basePerSquare.cash).toEqual((await tenant((c) => effectiveEngineSettings(c))).basePerSquare.cash);
+    const seamed = await tenant((c) => seamSettingsFor(seam)(c, jobId));
+    expect(seamed.basePerSquare.cash).toEqual((await tenant((c) => effectiveEngineSettings(c, jobId))).basePerSquare.cash);
     expect(seamed.basePerSquare.insurance).toEqual(seam.basePerSquare.insurance);
     expect((await w.request(admin, "PUT", "/api/rates/PRC-1", { value: "400.00" })).status).toBe(201);
     const hist = await w.request(w.ownerA, "GET", "/api/settings/PRC-1/history");
@@ -71,7 +73,7 @@ describe.skipIf(!hasDatabase)("A49: Settings server side", () => {
   });
 
   it("a typed company setting is stored with history and cleared; a signed line refuses it with a code", async () => {
-    const eff = async () => JSON.stringify(await tenant((c) => effectiveEngineSettings(c)), (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+    const eff = async () => JSON.stringify(await tenant((c) => effectiveEngineSettings(c, jobId)), (_k, v) => (typeof v === "bigint" ? v.toString() : v));
     const before = await eff();
     const set = await w.request(admin, "PUT", "/api/settings/PRC-3", { value: "25.00" });
     expect(set.status, JSON.stringify(set.body)).toBe(201);

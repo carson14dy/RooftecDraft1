@@ -10,12 +10,13 @@ import { assertWorkDayInWindow, recordWorkDay } from "./lien";
 import { notify, recipientsOf } from "./notifications";
 import { idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * The General contractor's work-day proposal (A36a engine E3; the plan's "ask to move", dated reading 2026-12-12; migration 105).
  * He proposes one work day and a note on a job the count rule lets him write; it counts for nothing until the Owner or an Admin accepts it,
  * and accepting it records the work day through recordWorkDay, the code the work-day route runs (C11), so its rules are written once.
- * One open proposal per job. A proposal holds a day and a note: no amount, and no notice or answer carries one.
+ * A second open proposal for a job warns, and is written once acknowledged (Gates 3). A proposal holds a day and a note: no amount, and no notice or answer carries one.
  */
 
 type LienInput = Parameters<typeof recordWorkDay>[3];
@@ -53,7 +54,7 @@ const view = (r: Row) => ({
   revision: r.revision,
 });
 
-const PROPOSE_FIELDS = new Set(["idempotencyKey", "day", "note"]);
+const PROPOSE_FIELDS = new Set(["idempotencyKey", "day", "note", "acknowledge"]);
 const WITHDRAW_FIELDS = new Set(["idempotencyKey"]);
 const DECISION_FIELDS = new Set(["idempotencyKey", "decision", "reason"]);
 const only = (b: Record<string, unknown>, allowed: Set<string>) => {
@@ -97,9 +98,12 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
     if (!agreementId) throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
     // The day the work-day route would refuse at accept time is refused now, by the same function (the window from execution to today).
     await assertWorkDayInWindow(c, agreementId, day as IsoDay);
-    if ((await c.query("select 1 from work_day_proposal where project_id = $1 and status = 'open'", [projectId])).rows[0]) {
-      throw new HttpError(409, "open_proposal", "A work day is already proposed for this job. Withdraw it, or wait for the answer.");
+    const warnings: Warning[] = [];
+    const open = (await c.query<{ id: string }>("select id from work_day_proposal where project_id = $1 and status = 'open'", [projectId])).rows[0];
+    if (open) {
+      warnings.push({ key: "workday.second_open_proposal", text: "A work day is already proposed for this job and has no answer yet.", values: { openProposalId: open.id } });
     }
+    await requireAcknowledged(c, { table: "project", id: projectId, projectId }, warnings, req.body);
     let ins;
     try {
       ins = await c.query<{ id: string }>(

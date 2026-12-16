@@ -7,7 +7,8 @@ import { type Action, type Actor, authorize, HttpError } from "./authorize";
 import type { BlobStore } from "./blob";
 import { isUuid, withTenant } from "./db";
 import { type Handler, headersOf, idParam } from "./http";
-import { chainHead, getProjectRef, loadRoof, measurementView, type MeasurementDbRow, type ProjectRef } from "./measurements";
+import { chainHead, getProjectRef, loadRoof, measurementView, NO_REASON_GIVEN, type MeasurementDbRow, type ProjectRef } from "./measurements";
+import { requireAcknowledged, type Warning } from "./warnings";
 import { sha256Hex } from "./quote-pdf";
 
 /**
@@ -345,7 +346,6 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
     if (!all && lineIds.length === 0 && asZero.length === 0) throw new HttpError(400, "invalid", "Name the lines to confirm (lineIds), or send all: true.");
     const reason = typeof b.reason === "string" && b.reason.trim() ? b.reason.trim() : null;
     if (b.reason !== undefined && b.reason !== null && (typeof b.reason !== "string" || b.reason.length > 1000)) throw new HttpError(400, "invalid", "reason must be text of at most 1000 characters.");
-    if (replace && !reason) throw new HttpError(400, "invalid", "Replacing a measurement needs a reason.");
     if (!isUuid(b.structureId)) throw new HttpError(400, "invalid", "structureId is required: the structure the edges belong to.");
     if (b.sectionId !== undefined && b.sectionId !== null && !isUuid(b.sectionId)) throw new HttpError(400, "invalid", "sectionId must be a section id.");
     const structureId = (b.structureId as string).toLowerCase();
@@ -408,24 +408,54 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       targets.sort((x, y) => x.line.seq - y.line.seq);
     }
 
+    // Warnings first, from the record and before any write (docs/spec/acknowledge.md): nothing here stops the Owner.
+    const warnings: Warning[] = [];
+    const replaceOk = new Set<string>();
+    if (replace && !reason) {
+      warnings.push({ key: "studio.replace_without_reason", text: "Replacing a measurement is normally given a reason, and none was given. It is recorded as: " + NO_REASON_GIVEN, values: { lineIds: targets.map((t) => t.line.id).sort() } });
+    }
+    for (const { line } of targets) {
+      if (line.kind !== "roof_area") continue;
+      if (sectionId === null || sectionStructure === null) throw new HttpError(400, "invalid", "The roof area belongs to a section: send sectionId.", { lineId: line.id });
+      // A whole-roof total beside another section's area is counted twice by every reader that adds the sections of a property.
+      const { rows: other } = await c.query<{ id: string }>(
+        `select m.id from measurement m where m.property_id = $1 and m.kind = 'roof_area' and m.section_id <> $2 and not m.retracted
+            and not exists (select 1 from measurement n where n.company_id = m.company_id and n.supersedes_id = m.id)`,
+        [project.property_id, sectionId],
+      );
+      if (other[0]) {
+        warnings.push({
+          key: "studio.would_double_count",
+          text: "Another section on this property already has a roof area. If you continue, the property's roof area counts both sections added together, so the same roof may be counted twice.",
+          values: { lineId: line.id, sectionId, otherMeasurementIds: other.map((o) => o.id).sort() },
+        });
+      }
+    }
+    for (const { line } of targets) {
+      const kind = line.kind as MeasurementKind;
+      const section = line.kind === "roof_area" ? sectionId : null;
+      const structure = line.kind === "roof_area" ? sectionStructure! : structureId;
+      const headId = await chainHead(c, project.property_id, structure, section, kind);
+      if (headId === null) continue;
+      const { rows: h } = await c.query<{ retracted: boolean; value: string | null }>("select retracted, value::text as value from measurement where id = $1", [headId]);
+      if (h[0]!.retracted || replace) continue;
+      replaceOk.add(line.id);
+      warnings.push({
+        key: "studio.already_measured",
+        text: `This line is already measured (${h[0]!.value ?? "no value"}${line.unit ? " " + line.unit : ""}). If you continue, the studio's ${line.value ?? "value"} replaces it and the old value stays in the history.`,
+        values: { lineId: line.id, kind: line.kind, headId, existing: h[0]!.value },
+      });
+    }
+    if (warnings.length) await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, warnings, req.body);
+
     const source = sourceOf(imp);
     for (const { line, zero } of targets) {
       const kind = line.kind as MeasurementKind;
       let section: string | null = null;
       let structure = structureId;
       if (line.kind === "roof_area") {
-        if (sectionId === null || sectionStructure === null) throw new HttpError(400, "invalid", "The roof area belongs to a section: send sectionId.", { lineId: line.id });
         section = sectionId;
-        structure = sectionStructure;
-        // A whole-roof total cannot sit beside another section's area: it would be counted twice.
-        const { rows: other } = await c.query<{ id: string }>(
-          `select m.id from measurement m where m.property_id = $1 and m.kind = 'roof_area' and m.section_id <> $2 and not m.retracted
-              and not exists (select 1 from measurement n where n.company_id = m.company_id and n.supersedes_id = m.id)`,
-          [project.property_id, section],
-        );
-        if (other[0]) {
-          throw new HttpError(409, "would_double_count", "Another section on this property already has a roof area; enter the areas by section by hand.", { lineId: line.id, headId: other[0].id });
-        }
+        structure = sectionStructure!;
       }
       const headId = await chainHead(c, project.property_id, structure, section, kind);
       let supersedes: string | null = null;
@@ -436,11 +466,12 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
           // A retracted chain has no current value, but its root is taken: the new value is a correction of the retraction.
           supersedes = headId;
           why = `Re-entered from ${source}.`;
-        } else if (!replace) {
-          throw new HttpError(409, "already_measured", "This is already measured: confirm with replace and a reason to correct it.", { lineId: line.id, headId });
+        } else if (!replace && !replaceOk.has(line.id)) {
+          // The same chain written earlier in this confirm: it was not in the record when the warnings were read.
+          throw new HttpError(409, "already_measured", "This is already measured: confirm with replace to correct it.", { lineId: line.id, headId });
         } else {
           supersedes = headId;
-          why = reason;
+          why = reason ?? NO_REASON_GIVEN;
         }
       }
       const value = zero ? "0.00" : line.value!;

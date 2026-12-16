@@ -358,7 +358,8 @@ describe.skipIf(!hasDatabase)("T15: materials and costs in SQL (migration 030)",
     expect(out.overCancel).toMatch(/^RT409: over_fulfilled: /);
     expect(out.ret).toMatch(/^RT409: return_exceeds_delivered: /);
     expect(out.sub).toMatch(/^RT409: substitution_exceeds_wrong: /);
-    expect(out.noDoc).toMatch(/^23514: .*returned_has_document/);
+    // Gates 3 (migration 366): the table's check became the guard's own refusal, which an acknowledged warning lets through (materials-warnings.test.ts).
+    expect(out.noDoc).toMatch(/^23514: a return names its document/);
     expect(out.wrongDoc).toMatch(/^23514: /);
     expect(out.okReturn).toBe("no error");
     expect(out.docOnDelivery).toMatch(/^23514: /);
@@ -454,7 +455,8 @@ describe.skipIf(!hasDatabase)("T15: materials and costs in SQL (migration 030)",
       blank: await attempt(c, SUPPLIER_SQL, ["", "local", null, k(), SHA]),
       ok: await attempt(c, SUPPLIER_SQL, ["Synthetic Lumber", "menards", "3190", k(), SHA]),
     }));
-    expect(out.store3192).toMatch(/^23514: .*not_store_3192/);
+    // Gates 3 (migration 367): the check became the supplier guard's refusal, which an acknowledged warning lets through (materials-warnings.test.ts).
+    expect(out.store3192).toMatch(/^23514: store 3192 is not used for orders/);
     expect(out.kind).toMatch(/^23514: /);
     expect(out.blank).toMatch(/^23514: /);
     expect(out.ok).toBe("no error");

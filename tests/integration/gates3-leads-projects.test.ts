@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -46,6 +46,16 @@ describe.skipIf(!hasDatabase)("Gates 3 A1: lead and project warnings", () => {
     expect(await acks(body.idempotencyKey)).toEqual([{ warning_key: "project.open_without_next_action", project_id: null }]);
     // the same request again returns the Project it made and asks nothing
     expect((await post("/api/projects", body)).body).toMatchObject({ created: false, reason: "same_request" });
+  });
+
+  it("a 150-character idempotency key acknowledges: the subject id is the key's sha256 (warning_ack.subject_id holds 80)", async () => {
+    const body = lead({ nextAction: "", nextActionDue: undefined, idempotencyKey: "k".repeat(150) });
+    const asked = await post("/api/projects", body);
+    expect([asked.status, asked.body.error]).toEqual([409, "acknowledge_required"]);
+    const done = await post("/api/projects", { ...body, acknowledge: fingerprints(asked) });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    const subject = createHash("sha256").update(body.idempotencyKey as string).digest("hex");
+    expect(await acks(subject)).toEqual([{ warning_key: "project.open_without_next_action", project_id: null }]);
   });
 
   it("a malformed due date is still a 400 (a bad value, not a missing one)", async () => {

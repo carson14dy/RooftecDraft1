@@ -252,9 +252,82 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
       expect(g.changedSinceSignoff[0].action).toBe("Confirm the install date with the customer");
       expect(notReady(g)).toEqual(["schedule:schedule_tentative", "site_weather_safety:site_review_missing"]);
       expect(await signCount(pid)).toBe(n);
+      // Gates 3 (Carson, 2026-12-16): these lines warn, one warning per line, and nothing is written until the person acknowledges.
       const refused = await sign(pid);
       expect(refused.status).toBe(409);
-      expect(refused.body).toMatchObject({ error: "not_ready", line: "schedule", blocker: "schedule_tentative" });
+      expect(refused.body.error).toBe("acknowledge_required");
+      expect(refused.body.warnings.map((x: { key: string }) => x.key)).toEqual(["readiness.schedule_tentative", "readiness.site_review_missing"]);
+      expect(refused.body.warnings[0].values).toEqual({ line: "schedule", code: "schedule_tentative" });
+      expect(await signCount(pid)).toBe(n);
+      expect(await w.pool.query("select 1 from warning_ack where project_id = $1", [pid]).then((r) => r.rowCount)).toBe(0);
+      const done = await sign(pid, w.ownerA, { acknowledge: refused.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect(done.status, JSON.stringify(done.body)).toBe(201);
+      expect(done.body.warnings.every((x: { acknowledged: unknown }) => x.acknowledged)).toBe(true);
+      expect(await signCount(pid)).toBe(n + 1);
+      expect(await w.pool.query("select 1 from warning_ack where project_id = $1", [pid]).then((r) => r.rowCount)).toBe(2);
+      // the stamped facts keep what was not ready
+      const stamped = JSON.parse((await w.pool.query<{ facts_json: string }>("select facts_json from readiness_signoff where id = $1", [done.body.signoff.id])).rows[0]!.facts_json);
+      expect(stamped.filter((f: { status: string }) => f.status !== "ready").map((f: { code: string }) => f.code)).toEqual(["schedule_tentative", "site_review_missing"]);
+      expect(JSON.stringify((await w.request(w.ownerA, "GET", `/api/projects/${pid}/history`)).body)).toContain("Warning acknowledged");
+    });
+
+    it("FX11-1b: a line that still refuses (the deposit) comes first and has no acknowledge; a job with no work order or install entry signs once acknowledged, naming none", async () => {
+      const { j } = await signed();
+      const pid = j.e.projectId;
+      // an unknown deposit is not in the warned set: refused as before, even with the warned lines also open
+      const bare = await newProject(w, w.ownerA, "11 Synthetic Bare Road");
+      const refusedBare = await sign(bare.projectId);
+      expect(refusedBare.status).toBe(409);
+      expect(refusedBare.body.error).toBe("not_ready");
+      expect(refusedBare.body.line).toBe("agreement");
+      // a signed job's install entry cancelled and its work order unanswered: warned lines only
+      const r = await entry(pid, { expectedHeadEntryId: j.entryId, kind: "install", status: "cancelled", startsOn: "2027-03-08", endsOn: "2027-03-09", rescheduleReason: "customer" });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      const first = await sign(pid);
+      expect(first.body.error).toBe("acknowledge_required");
+      expect(first.body.warnings.map((x: { key: string }) => x.key)).toContain("readiness.schedule_cancelled");
+      const done = await sign(pid, w.ownerA, { acknowledge: first.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect(done.status, JSON.stringify(done.body)).toBe(201);
+    });
+
+    it("FX11-1c: the no-work-order-or-install-entry press is for its own sign-off: a second key asks again, a replay of the first does not", async () => {
+      // paid, released, permitted, crewed and scheduled, with no work order or materials: every open line warns
+      const e = await executedAt(w, "10000.00");
+      const pid = e.projectId;
+      expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+      expect((await pay(w, e.agreementId, settled("3000.00", "deposit", await today(w)))).status).toBe(201);
+      await release(e);
+      expect((await permit(pid, { permitRequired: "no" })).status).toBe(201);
+      expect((await w.request(w.ownerA, "POST", url(pid, "crew"), { userId: w.crewA.userId })).status).toBe(201);
+      const en = await entry(pid);
+      expect(en.status, JSON.stringify(en.body)).toBe(201);
+      expect((await review(pid, en.body.entry.id)).status).toBe(201);
+      const warnKey = "readiness.work_order_or_install_missing";
+      const acks = () => count("select count(*) as n from warning_ack where project_id = $1 and warning_key = $2", [pid, warnKey]);
+      const g = await readiness(pid);
+      const send = (k: string, over: Record<string, unknown> = {}) => w.request(w.ownerA, "POST", url(pid, "readiness-signoffs"), { idempotencyKey: k, expectedFactsSha256: g.body.factsSha256, ...over });
+      const mine = (x: { body: { warnings: { fingerprint: string; key: string }[] } }) => x.body.warnings.filter((y) => y.key === warnKey).map((y) => y.fingerprint);
+      const all = (x: { body: { warnings: { fingerprint: string }[] } }) => x.body.warnings.map((y) => y.fingerprint);
+      const k1 = key("sign");
+      const k2 = key("sign");
+      const ask1 = await send(k1);
+      expect([ask1.status, ask1.body.error], JSON.stringify(ask1.body)).toEqual([409, "acknowledge_required"]);
+      expect(mine(ask1).length).toBe(1);
+      const first = await send(k1, { acknowledge: all(ask1) });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      expect(await acks()).toBe(1);
+      // a second sign-off on the same facts is a new action and asks for the missing work order or entry again
+      const ask2 = await send(k2);
+      expect([ask2.status, ask2.body.error, mine(ask2).length]).toEqual([409, "acknowledge_required", 1]);
+      expect(mine(ask2)).not.toEqual(mine(ask1));
+      const borrowed = await send(k2, { acknowledge: all(ask1) });
+      expect([borrowed.status, borrowed.body.error]).toEqual([409, "acknowledge_required"]);
+      const second = await send(k2, { acknowledge: all(ask2) });
+      expect(second.status, JSON.stringify(second.body)).toBe(201);
+      expect(await acks()).toBe(2);
+      // the first request again: a replay, no question
+      const replay = await send(k1);
+      expect([replay.status, replay.body.replayed]).toEqual([200, true]);
     });
 
     it("FX11-2: WO v2 and the crew's rejection clear crew only", async () => {
@@ -576,9 +649,9 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
         expect(ok.body.permit).toMatchObject({ permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" });
         const g = await parity(pid);
         expect(g.facts.find((x: { line: string }) => x.line === "permits_holds")).toMatchObject({ status: "ready", code: "ok" });
-        // without a reason even the Owner is refused
+        // without a reason the Owner is warned, never stopped (Gates 3)
         const bare = await w.request(w.ownerA, "POST", url(pid, "permits"), { idempotencyKey: key("permit"), expectedCurrentPermitId: ok.body.permit.id, permitRequired: "no" });
-        expect(bare.status).toBe(400);
+        expect([bare.status, bare.body.error, bare.body.warnings[0].key]).toEqual([409, "acknowledge_required", "permit.no_permit_reason_missing"]);
       } finally {
         await w.request(w.ownerA, "PATCH", `/api/members/${row.id}`, { role: "estimator", readinessGrant: false, internalCostGrant: false, historyConfirmGrant: false, revision: patched.body.revision ?? row.revision + 1 });
       }

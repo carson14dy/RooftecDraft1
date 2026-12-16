@@ -4,6 +4,7 @@
 // domain's `lineExtension`, on bigint cents. A value that was not typed is left out of the request, never sent as zero.
 import { dollars, extensionsSoFar, formatDollars, known, lineExtension, unknown } from "@rooftec/domain";
 
+import { type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { newKey } from "../../../lib/api";
 import { sha256Hex } from "../overview/data";
 import type { Figures, LineView, ScheduleEntry } from "./data";
@@ -36,6 +37,32 @@ async function send<T>(f: Fetch, method: string, path: string, init: { json?: un
   }
   if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), details: body?.details };
   return { ok: true, body: body as T };
+}
+
+// ---------- warnings that never stop a write (Gates 3; docs/spec/acknowledge.md) ----------
+
+/** The writes whose refusals became warnings: the order's events, reorders, settings and purchase, a change-order order, and a supplier. */
+const ACK_PATH = /^\/api\/(material-order-lines\/[^/]+\/(events|reorder)|material-orders\/[^/]+\/(settings|purchase)|projects\/[^/]+\/material-orders|suppliers(\/[^/]+)?)$/;
+
+/**
+ * The same request with the fingerprints the person acknowledged in its JSON body (`acknowledge`). Only the writes above carry them, and the body
+ * the key was minted from is unchanged, so a resend after a part landed replays that part (the server finds its key) and writes the rest.
+ */
+export function withAcknowledgement(path: string, init: RequestInit | undefined, fingerprints: readonly string[]): RequestInit | undefined {
+  if (fingerprints.length === 0 || !init || typeof init.body !== "string" || !ACK_PATH.test(path)) return init;
+  try {
+    const body = JSON.parse(init.body) as unknown;
+    if (body && typeof body === "object" && !Array.isArray(body)) return { ...init, body: JSON.stringify(withAcknowledged(body as Record<string, unknown>, fingerprints)) };
+  } catch {
+    // not JSON: sent as it is
+  }
+  return init;
+}
+
+/** The warnings of an "acknowledge_required" answer's body, or null. */
+export function warningsOf(status: number, body: unknown): WarningView[] | null {
+  const b = body as { error?: unknown; warnings?: unknown } | null;
+  return status === 409 && b?.error === "acknowledge_required" && Array.isArray(b.warnings) ? (b.warnings as WarningView[]) : null;
 }
 
 // ---------- one key per intent ----------
@@ -110,7 +137,11 @@ export const centsText = (c: bigint): string => "$" + formatDollars(c).replace(/
 
 // ---------- units over lines ----------
 
-/** Split `units` over the lines of a folded row by what each can take (`room`), root first. Null when the row cannot take that many. */
+/**
+ * Split `units` over the lines of a folded row by what each can take (`room`), root first. Units past what the lines can take go on the first line
+ * with a known quantity: the server warns about a count past the order, the person acknowledges, and it is recorded (Gates 3). Null only when
+ * the row has no line with a known quantity.
+ */
 export function allocate(members: readonly LineView[], units: bigint, room: (f: Figures) => string): Array<{ lineId: string; units: bigint }> | null {
   let left = units;
   const out: Array<{ lineId: string; units: bigint }> = [];
@@ -124,7 +155,14 @@ export function allocate(members: readonly LineView[], units: bigint, room: (f: 
       left -= take;
     }
   }
-  return left === 0n && out.length > 0 ? out : null;
+  if (left > 0n) {
+    const first = members.find((m) => m.fulfilment.known);
+    if (!first) return null;
+    const at = out.find((o) => o.lineId === first.id);
+    if (at) at.units += left;
+    else out.unshift({ lineId: first.id, units: left });
+  }
+  return out.length > 0 ? out : null;
 }
 
 // ---------- request bodies ----------
@@ -220,7 +258,6 @@ export function refusal(d: Extract<Done, { ok: false }>): Refusal {
     d.code === "order_hold" ? t("Orders are still held. Nothing was recorded.")
     : d.code === "stale_revision" ? t("The supplier or pickup or delivery of this order changed since you opened it. Nothing was saved.")
     : d.code === "schedule_moved" ? t("The delivery day changed since you opened this. Nothing was saved.")
-    : d.code === "order_complete" ? t("This order is complete. Its supplier and pickup or delivery no longer change.")
     : d.code === "credit_exceeds_invoice" ? t("Credits on this invoice would pass its amount. Nothing was recorded.")
     : d.code === "key_reused" ? t("This request was already sent with other values. Close the sheet and try again.")
     : d.message;

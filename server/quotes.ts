@@ -64,6 +64,7 @@ import { assertPriceable, recordPriced } from "./change-requests";
 import { type DefaultsAsOf, type SettingsFor } from "./settings";
 import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { jobScopeFor } from "./job-scope";
+import { requireAcknowledged, type Warning } from "./warnings";
 import { noticeVersionEvent } from "./notifications";
 import { isUuid, withTenant } from "./db";
 import { COST_WARNING_CODES, loadPricingInputs, mayReadCostWarnings, money, percentSetting, shapeDraftQuote } from "./draft-quote";
@@ -106,8 +107,19 @@ const HEX64 = /^[0-9a-f]{64}$/;
 /** The largest amount a request may carry: $1,000,000,000.00 in cents. */
 const MAX_CENTS = 100_000_000_000n;
 const LIMITS = { extras: 20, workNotIncluded: 20, adjustments: 100 } as const;
-/** The most versions one option holds; the database's check on estimate_version.number holds the same bound. */
+/** Past this many versions in one option the prepare asks the person to acknowledge (Carson, 2026-12-16: a warning, never a wall). */
 const MAX_VERSIONS = 100;
+/** The options a project holds before the warning, and the ceilings no acknowledgement passes: the database's checks hold the ceilings (migration 350). */
+const WARN_OPTIONS = 20;
+const CEILING_OPTIONS = 200;
+const CEILING_VERSIONS = 1000;
+
+/** A raw upload has no JSON body: the fingerprints of the warnings it acknowledges travel in the header x-rooftec-acknowledge, comma separated. */
+function acknowledgeHeader(req: Request): string[] | undefined {
+  const h = req.headers["x-rooftec-acknowledge"];
+  if (typeof h !== "string" || h.trim() === "") return undefined;
+  return h.split(",").map((x) => x.trim()).filter((x) => x !== "");
+}
 
 // ---------- locks ----------
 // Every prepare, approval, return, void and acceptance takes the project's quote lock, then the option's: the same
@@ -742,7 +754,14 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if (again) return { body: { option: view(again) } };
     const { rows: next } = await c.query<{ position: number }>("select coalesce(max(position), 0) + 1 as position from estimate_option where project_id = $1", [project.id]);
     const position = next[0]!.position;
-    if (position > 20) throw new HttpError(409, "option_limit", "A project holds at most 20 options.");
+    if (position > CEILING_OPTIONS) throw new HttpError(409, "option_limit_ceiling", `A project holds at most ${CEILING_OPTIONS} options; use one of them.`);
+    if (position > WARN_OPTIONS) {
+      await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, [{
+        key: "quote.option_limit",
+        text: `Rule: a project usually holds at most ${WARN_OPTIONS} quote options. This project already holds ${position - 1}, so this one would be number ${position}.`,
+        values: { limit: WARN_OPTIONS, position },
+      }], req.body);
+    }
     const { rows } = await c.query<{ id: string; position: number; name: string; created_at: Date }>(
       `insert into estimate_option (company_id, project_id, position, name, idempotency_key) values (app_company_id(), $1, $2, $3, $4)
        on conflict do nothing returning id, position, name, created_at`,
@@ -823,8 +842,15 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       throw new HttpError(409, "head_moved", "A newer version of this option exists; reload and prepare from it.", { headVersionId: head?.id ?? null });
     }
     // Every version stays forever (invariant 2), so an option holds a bounded number of them (review F21).
+    if ((head?.number ?? 0) >= CEILING_VERSIONS) {
+      throw new HttpError(409, "version_limit_ceiling", `An option holds at most ${CEILING_VERSIONS} versions; start another option.`);
+    }
     if ((head?.number ?? 0) >= MAX_VERSIONS) {
-      throw new HttpError(409, "version_limit", `An option holds at most ${MAX_VERSIONS} versions; start another option.`);
+      await requireAcknowledged(c, { table: "estimate_option", id: optionId, projectId: project.id }, [{
+        key: "quote.version_limit",
+        text: `Rule: an option usually holds at most ${MAX_VERSIONS} versions. This option already holds ${head!.number}; another option may be easier to read.`,
+        values: { limit: MAX_VERSIONS, versionNumber: head!.number + 1 },
+      }], req.body);
     }
     if (r.changeOrder === undefined && (await projectHasAcceptedVersion(c, project.id, null))) {
       throw new HttpError(409, "version_accepted", VERSION_ACCEPTED_MESSAGE);
@@ -1098,7 +1124,6 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     // A change-order version is approved by the Owner or an Admin only (1.4a); the database says the same.
     if (v.amends_id !== null && !can(actor, "changeorder.approve")) throw new HttpError(403, "forbidden", "Only the Owner or an Admin approves a change order.");
     if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is approved.`);
-    if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version; approve the latest one.`);
     // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2); a
     // change order's own lineage is the one exception (the database's function exempts it, T15).
     if (await projectHasAcceptedVersion(c, v.project_id, v.amends_id === null ? null : id)) {
@@ -1111,13 +1136,25 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       [id],
     );
     const s = stored[0]!;
+    // Two rules warn and never stop (Carson, 2026-12-16): approving a version that has a newer one, and approving one with an unknown total.
+    // An unknown total stays unknown: the customer document prints "Total: not set", never $0.00.
+    const warnings: Warning[] = [];
+    if (v.superseded) {
+      warnings.push({
+        key: "quote.approve_superseded",
+        text: `Rule: only the latest version of an option is approved. Version ${v.number} has a newer version; approving this older one leaves the newer one as it is.`,
+        values: { versionNumber: v.number },
+      });
+    }
     if (v.total_cents === null) {
       const reasons = s.view_internal.approvable.reasons.length > 0 ? s.view_internal.approvable.reasons : [v.total_unknown_reason ?? "the total is unknown"];
-      return {
-        status: 409,
-        body: { error: "total_unknown", message: `A version with an unknown total cannot be approved: ${reasons.join("; ")}.`, reasons },
-      };
+      warnings.push({
+        key: "quote.approve_total_unknown",
+        text: `Rule: a quote is approved with a known total. Version ${v.number} has an unknown total (${reasons.join("; ")}). Its customer document will print "Total: not set".`,
+        values: { versionNumber: v.number, reasons },
+      });
     }
+    if (warnings.length > 0) await requireAcknowledged(c, { table: "estimate_version", id, projectId: v.project_id }, warnings, req.body);
     // The approver may type the valid-until date (question 4); with none typed it is the approval day plus the frozen hold days,
     // computed in SQL (null while hold days are unset). A typed date before the approval's local day is refused.
     const { dated, validUntil: defaultValidUntil } = await holdDays(c, v.project_id, v.hold_days);
@@ -1365,8 +1402,16 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         return { body: { file: view(keyed[0]) } };
       }
       if (v.amends_id !== null) throw new HttpError(409, "not_quote", "A change order's signed file is its returned file; this is for a quote version.");
-      if (v.state !== "approved" && v.state !== "issued") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.withdrawn ? "withdrawn" : v.state}; only an approved or issued quote takes a signed copy.`);
-      if (v.document_sha256 === null) throw new HttpError(409, "version_closed", "This version has no customer document yet.");
+      if (v.document_sha256 === null) throw new HttpError(409, "version_closed", "This version has no customer document yet: approve it first, then attach the signed copy.");
+      if (v.state === "accepted") throw new HttpError(409, "version_closed", `Version ${v.number} is accepted: its signed copy is attached before it is accepted, so the accepted record stays as it is.`);
+      if (v.state !== "approved" && v.state !== "issued") {
+        // A voided, returned or declined version still has a customer document, so the copy is kept with a warning (Carson, 2026-12-16).
+        await requireAcknowledged(c, { table: "estimate_version", id, projectId: v.project_id }, [{
+          key: "quote.signed_copy_closed_version",
+          text: `Rule: a signed copy goes with an approved or issued quote. Version ${v.number} is ${v.withdrawn ? "withdrawn" : v.state}; the copy is kept with it.`,
+          values: { versionNumber: v.number, state: v.withdrawn ? "withdrawn" : v.state },
+        }], { acknowledge: acknowledgeHeader(req) });
+      }
       const { rows } = await c.query<CopyRow>(
         `insert into quote_signed_copy (company_id, version_id, method, media_type, bytes, byte_size, sha256, document_sha256, idempotency_key, request_sha256)
          values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9)

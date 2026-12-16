@@ -1,0 +1,169 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { buildRoof, hasDatabase, type World } from "./helpers";
+import { pdfText } from "../pdf-text";
+import { approvedProject } from "./agreement-helpers";
+import { paymentApiWorld } from "./payment-api-helpers";
+import { CASH, accept, approve, approveAcknowledging, fingerprintsOf, key, newOption, oneSection, prepare, prepared } from "./quote-helpers";
+
+// gates2 quotes (Carson, 2026-12-16): four quote rules warn and never stop. Without an acknowledgement the route answers 409
+// acknowledge_required and writes nothing; with it the action goes through, the press is recorded and shows in the job's History.
+// Synthetic data only.
+
+let address = 1500;
+const nextAddress = () => `${(address += 2)} Gates Quote Ave`;
+
+describe.skipIf(!hasDatabase)("gates2 quotes: warnings that never stop", () => {
+  let w: World;
+  const acks = async (subjectId: string) =>
+    (await w.pool.query<{ warning_key: string; project_id: string }>("select warning_key, project_id from warning_ack where subject_id = $1 order by seq", [subjectId])).rows;
+  const history = async (projectId: string) => (await w.request(w.ownerA, "GET", `/api/projects/${projectId}/history`)).body.history as Array<{ record: string }>;
+  const draftOnly = async (versionId: string) =>
+    (await w.pool.query("select state, document_sha256, total_cents::text as total from estimate_version where id = $1", [versionId])).rows[0];
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("gates2-quotes");
+  }, 120_000);
+  afterAll(async () => w?.close());
+
+  it("approve with an unknown total: 409 acknowledge_required and nothing written; acknowledged, it is approved, the total stays unknown and the document says Total: not set", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("0", "6.00"));
+    const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    const id = v.version.id as string;
+    expect(v.version.total.known).toBe(false);
+
+    const first = await approve(w, w.ownerA, id);
+    expect([first.status, first.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(first.body.warnings.map((x: { key: string }) => x.key)).toEqual(["quote.approve_total_unknown"]);
+    expect(first.body.message).toContain("unknown total");
+    expect(first.body.warnings[0].values).toMatchObject({ versionNumber: 1 });
+    expect(await draftOnly(id)).toEqual({ state: "draft", document_sha256: null, total: null });
+    expect((await w.pool.query("select count(*)::int as n from estimate_document where version_id = $1", [id])).rows[0].n).toBe(0);
+    expect(await acks(id)).toEqual([]);
+
+    const second = await approve(w, w.ownerA, id, { acknowledge: fingerprintsOf(first) });
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
+    const row = await draftOnly(id);
+    expect(row).toMatchObject({ state: "approved", total: null });
+    expect(row.document_sha256).toMatch(/^[0-9a-f]{64}$/);
+    const doc = await w.fetchBytes(w.ownerA, `/api/quote-versions/${id}/document.pdf`);
+    expect(pdfText(doc.bytes)).toContain("Total: not set");
+    expect(pdfText(doc.bytes)).not.toContain("$0.00");
+    expect(await acks(id)).toEqual([{ warning_key: "quote.approve_total_unknown", project_id: built.projectId }]);
+    expect((await history(built.projectId)).some((h) => h.record.startsWith("Warning acknowledged"))).toBe(true);
+
+    // The acknowledgement belongs to that version: another unknown-total version asks again, and the database holds the same line.
+    const other = await buildRoof(w, w.ownerA, nextAddress(), oneSection("0", "6.00"));
+    const v2 = await prepared(w, w.ownerA, other.projectId, { pricing: CASH });
+    expect((await approve(w, w.ownerA, v2.version.id)).body.error).toBe("acknowledge_required");
+    const raw = await w.pool.connect();
+    try {
+      await raw.query("begin");
+      await raw.query("set local role rooftec_app");
+      await raw.query("select set_config('app.company_id', $1, true), set_config('app.user_id', $2, true)", [w.companyA, w.ownerA.userId]);
+      const refused = await raw.query("update estimate_version set state = 'approved' where id = $1", [v2.version.id]).then(() => null, (e: { message: string }) => e.message);
+      expect(refused).not.toBeNull();
+    } finally {
+      await raw.query("rollback");
+      raw.release();
+    }
+  });
+
+  it("approve a known total needs no acknowledgement, writes no warning row and stores the document it printed", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    const r = await approve(w, w.ownerA, v.version.id);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(await acks(v.version.id)).toEqual([]);
+    const row = (await w.pool.query("select v.total_cents::text as total, v.document_sha256, d.sha256 from estimate_version v join estimate_document d on d.version_id = v.id where v.id = $1", [v.version.id])).rows[0];
+    expect(row.total).not.toBeNull();
+    expect(row.total).not.toBe("0");
+    expect(row.document_sha256).toBe(row.sha256);
+  });
+
+  it("approve a superseded version: warns, then approves; the newer version stays a draft", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const v1 = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    const v2 = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    const first = await approve(w, w.ownerA, v1.version.id);
+    expect([first.status, first.body.error, first.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", ["quote.approve_superseded"]]);
+    expect((await draftOnly(v1.version.id)).state).toBe("draft");
+    expect(await acks(v1.version.id)).toEqual([]);
+    const done = await approveAcknowledging(w, w.ownerA, v1.version.id);
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect((await draftOnly(v1.version.id)).state).toBe("approved");
+    expect((await draftOnly(v2.version.id)).state).toBe("draft");
+    expect(await acks(v1.version.id)).toEqual([{ warning_key: "quote.approve_superseded", project_id: built.projectId }]);
+    expect((await history(built.projectId)).some((h) => h.record.startsWith("Warning acknowledged"))).toBe(true);
+  });
+
+  it("a superseded version with an unknown total carries both warnings at once", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("0", "6.00"));
+    const v1 = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    const first = await approve(w, w.ownerA, v1.version.id);
+    expect(first.body.warnings.map((x: { key: string }) => x.key)).toEqual(["quote.approve_superseded", "quote.approve_total_unknown"]);
+    expect((await approve(w, w.ownerA, v1.version.id, { acknowledge: fingerprintsOf(first) })).status).toBe(200);
+  });
+
+  it("a 21st option warns (quote.option_limit), writes nothing until acknowledged, and the database keeps a ceiling of 200", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    for (let n = 2; n <= 20; n++) await newOption(w, w.ownerA, built.projectId, `Option ${n}`);
+    const count = async () => (await w.pool.query("select count(*)::int as n from estimate_option where project_id = $1", [built.projectId])).rows[0].n;
+    expect(await count()).toBe(20);
+    const body = { name: "Option 21", idempotencyKey: key("option") };
+    const first = await w.request(w.ownerA, "POST", `/api/projects/${built.projectId}/estimate-options`, body);
+    expect([first.status, first.body.error, first.body.warnings[0].key]).toEqual([409, "acknowledge_required", "quote.option_limit"]);
+    expect(await count()).toBe(20);
+    const second = await w.request(w.ownerA, "POST", `/api/projects/${built.projectId}/estimate-options`, { ...body, acknowledge: fingerprintsOf(first) });
+    expect([second.status, second.body.option?.position], JSON.stringify(second.body)).toEqual([201, 21]);
+    expect(await count()).toBe(21);
+    expect((await history(built.projectId)).some((h) => h.record.startsWith("Warning acknowledged"))).toBe(true);
+    const defs = (await w.pool.query("select pg_get_constraintdef(oid) as d from pg_constraint where conname in ('estimate_option_position_check', 'estimate_version_number_check') order by conname")).rows.map((r) => r.d as string);
+    expect(defs[0]).toContain("200");
+    expect(defs[1]).toContain("1000");
+  });
+
+  describe("a signed copy on a closed version", () => {
+    const pdf = () => Buffer.from(`%PDF-1.4\n% synthetic signed quote ${randomBytes(6).toString("hex")}\n`, "latin1");
+    const attach = (versionId: string, headers: Record<string, string> = {}, bytes: Buffer = pdf()) =>
+      w.send(w.ownerA, "POST", `/api/quote-versions/${versionId}/signed-copy`, bytes, {
+        "content-type": "application/pdf",
+        "x-rooftec-sha256": createHash("sha256").update(bytes).digest("hex"),
+        "x-rooftec-idempotency-key": key("sgncopy"),
+        "x-rooftec-method": "paper_in_person",
+        ...headers,
+      });
+    const copies = async (versionId: string) => (await w.pool.query("select count(*)::int as n from quote_signed_copy where version_id = $1", [versionId])).rows[0].n as number;
+
+    it("a voided version warns, keeps nothing until acknowledged, then keeps the copy and records the press", async () => {
+      const p = await approvedProject(w, false);
+      const rev = (await w.request(w.ownerA, "GET", `/api/quote-versions/${p.versionId}`)).body.version.revision;
+      expect((await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/void`, { revision: rev, reason: "Synthetic void" })).status).toBe(200);
+      const bytes = pdf();
+      const first = await attach(p.versionId, {}, bytes);
+      expect([first.status, first.body.error, first.body.warnings[0].key]).toEqual([409, "acknowledge_required", "quote.signed_copy_closed_version"]);
+      expect(await copies(p.versionId)).toBe(0);
+      const second = await attach(p.versionId, { "x-rooftec-acknowledge": fingerprintsOf(first).join(",") }, bytes);
+      expect([second.status, second.body.file?.versionId], JSON.stringify(second.body)).toEqual([201, p.versionId]);
+      expect(await copies(p.versionId)).toBe(1);
+      expect(await acks(p.versionId)).toEqual([{ warning_key: "quote.signed_copy_closed_version", project_id: p.projectId }]);
+    });
+
+    it("a version with no customer document stays a stop that says what to do; an accepted version stays as it is", async () => {
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+      const draft = (await prepared(w, w.ownerA, built.projectId, { pricing: CASH })).version.id as string;
+      const r = await attach(draft);
+      expect([r.status, r.body.error]).toEqual([409, "version_closed"]);
+      expect(r.body.message).toContain("approve it first");
+      const accepted = (await approvedProject(w, false)).versionId;
+      expect((await attach(accepted)).status).toBe(201);
+      expect((await accept(w, w.ownerA, accepted)).status).toBe(200);
+      const closed = await attach(accepted);
+      expect([closed.status, closed.body.error]).toEqual([409, "version_closed"]);
+    });
+  });
+});

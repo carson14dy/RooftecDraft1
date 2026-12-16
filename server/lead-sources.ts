@@ -13,6 +13,7 @@ import type pg from "pg";
 import { obj } from "./agreements";
 import { type Action, HttpError } from "./authorize";
 import type { Handler } from "./http";
+import { requireAcknowledged } from "./warnings";
 
 /**
  * The company's lead sources (owner-finish-lead-sources; docs/briefs/owner-finish-lead-sources.md; migration 191).
@@ -110,7 +111,7 @@ export function registerLeadSourceRoutes(api: express.Router, route: Route): voi
   api.patch("/lead-sources/:key", route("company.configure", async (req, _a, c) => {
     const key = String(req.params.key);
     const b = obj(req.body);
-    for (const k of Object.keys(b)) if (!["label", "retired", "revision"].includes(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
+    for (const k of Object.keys(b)) if (!["label", "retired", "revision", "acknowledge"].includes(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
     if (b.label === undefined && b.retired === undefined) throw new HttpError(400, "invalid", "Send a label or retired.");
     if (b.retired !== undefined && typeof b.retired !== "boolean") throw new HttpError(400, "invalid", "retired is true or false.", { field: "retired" });
     const list = await loadLeadSources(c);
@@ -122,13 +123,20 @@ export function registerLeadSourceRoutes(api: express.Router, route: Route): voi
       return r.label;
     })();
     const retired = b.retired === undefined ? entry.retired : b.retired;
-    if (key === "other" && retired) throw new HttpError(409, "not_retirable", "Other stays in the list: it is where a source with no name of its own goes.");
     // revision: the stored row's; a built-in nobody changed yet has no row, and the list shows its revision as 0.
     const wanted = b.revision;
     if (!Number.isInteger(wanted) || (wanted as number) < 0) throw new HttpError(400, "invalid", "revision is required: the revision you read.");
     const current = entry.revision;
     if (wanted !== current) throw stale();
     if (label === entry.label && retired === entry.retired) return { body: { source: entry, unchanged: true } };
+    // "Other" is where a lead with no named source goes: retiring it warns, and goes through once acknowledged.
+    if (key === "other" && retired && !entry.retired) {
+      await requireAcknowledged(c, { table: "company_lead_source", id: key, projectId: null }, [{
+        key: "lead_source.retire_other",
+        text: "Other is where a lead with no named source goes; new leads can still pick it after a warning.",
+        values: { key },
+      }], req.body);
+    }
     await c.query("savepoint lead_source_set");
     try {
       if (entry.revision === 0) {

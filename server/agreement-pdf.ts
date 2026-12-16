@@ -18,28 +18,30 @@ const footer = (text: string, language: PaperLanguage = "en") => (page: number, 
   return `${text}${w.join}${w.pageFooter(page, pages)}`;
 };
 const short = (id: string) => id.slice(0, 8);
+/** A sample job's SAMPLE-prices line (sample 2c, Carson, 2026-12-16), printed first like the quote's; absent for a real job, so its bytes are unchanged. */
+const sample = (sampleNote: string | undefined) => (sampleNote === undefined ? {} : { sampleNote });
 
-export function renderContractPdf(doc: ContractDocument): Uint8Array {
-  return textPdf(`Agreement ${short(doc.heading.agreementId)} contract`, lines(doc), { footer: footer(doc.footer) });
+export function renderContractPdf(doc: ContractDocument, sampleNote?: string): Uint8Array {
+  return textPdf(`Agreement ${short(doc.heading.agreementId)} contract`, lines(doc), { footer: footer(doc.footer), ...sample(sampleNote) });
 }
 
 /**
  * A33b2: the contract printed from the agreement template (contractPaper). The PDF footer is the agreement's footer and the page number;
  * the template's own footer line (fingerprint, rules pack) closes the body.
  */
-export function renderContractPaperPdf(paper: ContractPaper, agreementId: string, footerText: string, language: PaperLanguage = "en"): Uint8Array {
-  return textPdf(paperWords(language).contractTitle(short(agreementId)), paper.lines.map((l) => ({ ...l })), { footer: footer(footerText, language) });
+export function renderContractPaperPdf(paper: ContractPaper, agreementId: string, footerText: string, language: PaperLanguage = "en", sampleNote?: string): Uint8Array {
+  return textPdf(paperWords(language).contractTitle(short(agreementId)), paper.lines.map((l) => ({ ...l })), { footer: footer(footerText, language), ...sample(sampleNote) });
 }
 
 /**
  * A33b1: the notice printed from the notice templates (noticePaper). Its lines already carry each page's break and practice mark;
  * the PDF's footer is the agreement's footer, the contractor's licence numbers (the template's copy pages carry none) and the page number.
  */
-export function renderNoticePaperPdf(paper: NoticePaper, agreementId: string, footerText: string, language: PaperLanguage = "en"): Uint8Array {
+export function renderNoticePaperPdf(paper: NoticePaper, agreementId: string, footerText: string, language: PaperLanguage = "en", sampleNote?: string): Uint8Array {
   const w = paperWords(language);
-  return textPdf(w.noticeTitle(short(agreementId)), paper.lines.map((l) => ({ ...l })), { footer: footer(paper.licenceFooter === "" ? footerText : `${footerText}${w.join}${paper.licenceFooter}`, language) });
+  return textPdf(w.noticeTitle(short(agreementId)), paper.lines.map((l) => ({ ...l })), { footer: footer(paper.licenceFooter === "" ? footerText : `${footerText}${w.join}${paper.licenceFooter}`, language), ...sample(sampleNote) });
 }
 
-export function renderExecutionRecordPdf(doc: ExecutionRecord): Uint8Array {
-  return textPdf(`Agreement ${short(doc.reference.agreementId)} execution record`, lines(doc), { footer: footer(doc.footer) });
+export function renderExecutionRecordPdf(doc: ExecutionRecord, sampleNote?: string): Uint8Array {
+  return textPdf(`Agreement ${short(doc.reference.agreementId)} execution record`, lines(doc), { footer: footer(doc.footer), ...sample(sampleNote) });
 }

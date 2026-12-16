@@ -20,6 +20,14 @@ export function fingerprintOf(subject: Pick<Subject, "table" | "id">, warning: P
   return createHash("sha256").update(fingerprintText(subject, warning)).digest("hex");
 }
 
+/**
+ * The subject id for a create whose record does not exist yet: the request's idempotency key (8 to 200 characters), as sha256 hex (64), because
+ * warning_ack.subject_id holds at most 80. A trigger twin computes the same: encode(sha256(convert_to(key, 'UTF8')), 'hex') (migration 368).
+ */
+export function keySubjectId(key: string): string {
+  return createHash("sha256").update(key, "utf8").digest("hex");
+}
+
 /** Each warning with its fingerprint and, if it was acknowledged before, who and when. */
 export async function warningStates(c: pg.PoolClient, subject: Subject, warnings: readonly Warning[]): Promise<WarningView[]> {
   for (const w of warnings) if (!WARNING_KEY.test(w.key) || w.key.length > 80) throw new Error(`"${w.key}" is not a warning key`);

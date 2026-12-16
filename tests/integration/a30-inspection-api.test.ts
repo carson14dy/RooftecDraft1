@@ -256,12 +256,17 @@ describe.skipIf(!hasDatabase)("A30: the inspection API", () => {
   });
 
   describe("hidden conditions", () => {
-    it("refuses a report without a photo, with a photo of another job, and one with a stale chain; a second report supersedes the first", async () => {
+    it("warns on a report without a photo, refuses a photo of another job, and one with a stale chain; a second report supersedes the first", async () => {
       const a = await photoOn(job);
       const b = await photoOn(job);
       const elsewhere = await photoOn(lockedJob);
-      for (const photoIds of [undefined, [], "x", [randomUUID()]]) {
+      // No photo is a warning with an Acknowledge (gates 3), not a refusal; a malformed list and another job's photo are still refused.
+      for (const photoIds of [undefined, []]) {
         const r = await hidden(w.ownerA, job, photoIds === undefined ? {} : { photoIds });
+        expect([r.status, r.body.error, r.body.warnings[0].key], JSON.stringify(photoIds)).toEqual([409, "acknowledge_required", "inspection.hidden_condition_without_photo"]);
+      }
+      for (const photoIds of ["x", [randomUUID()]]) {
+        const r = await hidden(w.ownerA, job, { photoIds });
         expect([400, 404], JSON.stringify(photoIds)).toContain(r.status);
       }
       expect((await hidden(w.ownerA, job, { photoIds: [elsewhere] })).status).toBe(404);

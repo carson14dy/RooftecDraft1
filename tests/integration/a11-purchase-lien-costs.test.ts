@@ -266,7 +266,8 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       const line = biggest((await orders(e)).orders[0]);
       const over = await ev(line.id, "delivered", String(BigInt(line.ordered!) + 1n), TODAY);
       expect(over.status).toBe(409);
-      expect(over.body.error).toBe("over_fulfilled");
+      expect(over.body.error).toBe("acknowledge_required");
+      expect(over.body.warnings.map((x: { key: string }) => x.key)).toContain("materials.over_fulfilled");
       expect(await count("select count(*) as n from material_day where agreement_id = $1", [e.agreementId])).toBe(0);
     });
   });
@@ -608,7 +609,7 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
       }
     });
 
-    it("a change-order order is unique per change version (a second one is refused by the table)", async () => {
+    it("a change-order order is one per change version unless acknowledged (a second one is refused by the order guard)", async () => {
       const e = await executedAt(w, "10000.00");
       await release(e);
       const raw = (changeId: string) =>
@@ -621,7 +622,9 @@ describe.skipIf(!hasDatabase)("A11: purchases wait for the hold, deliveries move
         );
       // the change version must be an accepted amendment, which the guard checks before the index: both refusals are errors, never a second row
       await expect(raw(e.versionId)).rejects.toBeDefined();
-      const idx = await w.pool.query("select indexdef from pg_indexes where indexname = 'material_order_one_per_change'");
+      // Gates 3 (migration 367): the unique index became a plain index and the guard asks for the press (materials-warnings.test.ts).
+      expect((await w.pool.query("select 1 from pg_indexes where indexname = 'material_order_one_per_change'")).rowCount).toBe(0);
+      const idx = await w.pool.query("select indexdef from pg_indexes where indexname = 'material_order_per_change'");
       expect(idx.rows[0]!.indexdef).toMatch(/\(company_id, agreement_id, change_version_id\)/);
       expect(idx.rows[0]!.indexdef).toMatch(/source = 'change_order'/);
     });

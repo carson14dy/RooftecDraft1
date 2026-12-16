@@ -229,12 +229,23 @@ test("the Owner's Production page draws the job's own readiness, schedule and wo
     await expect(main).toContainText("No work order published yet.");
     // The pre-start line is the server's own for the Owner: the amount.
     await expect(main).toContainText("deposit paid · $3,000.00 of $3,000.00");
-    // Not ready: the sign button is drawn, disabled, with the server's count.
+    // Not ready, but every open line is one the server warns about (no work order, a tentative date, no site review): the sign button is drawn
+    // and enabled with the server's count. Pressing Sign off shows the warnings, nothing is signed until Acknowledge, and then it is (Gates 3).
     const sign = page.locator("#pg-sign-b");
     await expect(sign).toBeVisible();
-    await expect(sign).toBeDisabled();
+    await expect(sign).toBeEnabled();
     await expect(page.locator("#pg-sign-why")).toContainText("not ready");
-    expect((await readinessOf()).allowed.ok).toBe(false);
+    const rd0 = await readinessOf();
+    expect(rd0.allowed.ok).toBe(false);
+    expect(rd0.allowed.blockers.map((x: { code: string }) => x.code).sort()).toEqual(["schedule_tentative", "site_review_missing", "work_order_missing"]);
+    await sign.click();
+    await page.getByRole("dialog").filter({ hasText: "Sign off: ready to start" }).getByRole("button", { name: "Sign off", exact: true }).click();
+    await expect(page.getByText("Readiness signed off.", { exact: true })).toHaveCount(0);
+    expect((await readinessOf()).signoffs).toHaveLength(0);
+    // Each warning has its own Acknowledge; the request goes again with all that were pressed, and the last press lets it through.
+    const warned = page.getByRole("dialog", { name: "Acknowledge" });
+    for (let i = 0; i < 4; i++) await warned.getByRole("button", { name: "Acknowledge", exact: true }).first().click();
+    await expect.poll(async () => (await readinessOf()).signoffs.length).toBe(1);
     const text = (await main.innerText()).replace(/\s+/g, " ");
     const sample = designSample();
     expect(sample.names.filter((n) => text.includes(n))).toEqual([]);
@@ -255,7 +266,10 @@ test("the Owner moves the install date with a reason and publishes a work order"
     await move.locator("#kit-f-date").fill(MOVED());
     // A reason is required.
     await move.getByRole("button", { name: "Move the date" }).click();
-    await expect(move).toContainText("Choose why it moves.");
+    // Gates 3: no reason is the server's warning with an Acknowledge, not the sheet's refusal; nothing moved.
+    await expect(page.getByText("A move of the dates or crew, a cancellation, or the return of a cancelled entry names its reason, and none is given.")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Acknowledge" }).getByRole("button", { name: "Acknowledge", exact: true })).toBeVisible();
+    expect((await readinessOf()).schedule.install).toMatchObject({ startsOn: START(), status: "tentative" });
     await move.getByRole("button", { name: "Weather" }).click();
     await move.getByRole("button", { name: "Move the date" }).click();
     await expect(page.getByText("Install moved. A move clears the confirmation, the site review and the schedule line.", { exact: true })).toBeVisible();
@@ -298,12 +312,13 @@ test("once every line is known the Owner signs readiness", async ({ browser }) =
     await page.goto(`/projects/${projectId}/production`);
     const sign = page.locator("#pg-sign-b");
     await expect(sign).toBeEnabled();
-    await expect(page.locator("#sv-main")).toContainText("All 8 lines are Ready. The sign-off is next.");
+    await expect(page.locator("#sv-main")).toContainText("All 8 lines are Ready");
     await sign.click();
     const sheet = page.getByRole("dialog").filter({ hasText: "Sign off: ready to start" });
     await sheet.getByRole("button", { name: "Sign off", exact: true }).click();
     await expect(page.getByText("Readiness signed off.", { exact: true })).toBeVisible();
-    expect((await readinessOf()).signoffs).toHaveLength(1);
+    // the first test signed off with acknowledged lines; this is the second
+    expect((await readinessOf()).signoffs).toHaveLength(2);
     await expect(page.locator("#sv-main")).toContainText("Ready to start. Signed by");
     await expect(page.locator("#pg-sign-b")).toHaveCount(0);
   } finally {

@@ -281,7 +281,7 @@ Row E2:
 Row E3:
 
 - crew phone day (Wed Nov 18) is drawn with change order v3 applied; with Apply off the office cannot reach it. Keep, or redraw on contract v2?
-- D113.10 names Apply only. "Upload the signed form…" and the homeowner "Your change order" page stay on a practice copy. Off too?
+- (2026-12-16: Apply is on behind the warning, see the Gates 2 section below; the Upload and the homeowner page are unchanged.) D113.10 names Apply only. "Upload the signed form…" and the homeowner "Your change order" page stay on a practice copy. Off too?
 - "until a real change order is allowed" has no switch. Who allows it, where recorded?
 
 Row E4:
@@ -742,10 +742,15 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - The server's role has no `s3:DeleteObject` (`infra/aws/iam.tf:34-36`, "No delete"), and the photo bucket is versioned (`infra/aws/storage.tf:55-65`). So Remove deletes every sample record, but its photo files stay in the bucket, unreferenced, and Remove reports them as not deleted.
     - On local disk the files are deleted.
     - Open for Carson: grant delete on the photos bucket with a noncurrent-version expiry (an infra PR), or accept the leftover files.
-19. **A real job at the sample's exact address would open the sample job (found 2026-12-15).**
+19. **A real job at the sample's exact address would open the sample job (found 2026-12-15; resolved 2026-12-16 by migration 311: a project on a sample property is a sample by inheritance, so it is labelled, never sent and removed with the sample).**
     - `POST /projects` reuses an existing property and its open project at the same normalized address (`server/projects.ts:307`, `:370`). So while the sample exists, a real lead typed as "409 Woodford St" would land in the sample job, and Remove would take it out.
     - The house number does not exist in Missoula, so this is unlikely.
     - Fix for a later lane: refuse a real create at a sample property's address with a sentence ("the sample job holds this address; remove it first").
+20. **Carson's answers to the Sample 2 questions (2026-12-16, through the coordinator).**
+    - **Prices.** Carson, 2026-12-16: "SAMPLE prices (Recommended)". Made-up prices are used only on sample jobs and labelled SAMPLE wherever they show. They are never used on a real job or a real customer document, and never written into constants.md as Carson's rates. Real jobs still use only constants.md, where unset stays unknown. This answers line 17.
+    - **Signing.** Carson, 2026-12-16: "Yes, practice only (Recommended)". A sample job can be signed in person as a practice signature labelled SAMPLE. It never counts as a real executed agreement, never sends, and is removed with the sample. This answers line 15. It works once lane legal 1's gate change is on main.
+    - **Remove.** Carson, 2026-12-16: "Delete files too (Recommended)". Remove also deletes the sample's own files from the blob store, on local disk and on S3, and only the sample's. This answers line 18.
+    - **Montana rules.** Carson, 2026-12-16: "Warn, don't block". Lane legal 1 (block 340-349) changes the gate so Missoula jobs are signable with a warning. This lane changes neither the gate nor the clocks.
 
 ## Legal 1: legal stops warn with Acknowledge (2026-12-16)
 

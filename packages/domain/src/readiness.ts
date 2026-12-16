@@ -225,6 +225,41 @@ export function signoffAllowed(facts: readonly ReadinessFact[]):
   return blockers.length === 0 ? { ok: true } : { ok: false, blockers };
 }
 
+/**
+ * The blocking codes that warn instead of refuse (Carson, 2026-12-16: "Nothing for the owner should be blocked"). Each is asked once, by its
+ * own warning, and sign-off then goes through with the lines as they stand (the stamped facts keep what was not ready). The agreement, the
+ * deposit, the permit and holds, the crew documents and every unknown status stay refusals (other lanes).
+ */
+export const SIGNOFF_WARNING_CODES: readonly string[] = [
+  "material_order_missing",
+  "materials_outstanding",
+  "substitution_pending",
+  "crew_not_assigned",
+  "work_order_missing",
+  "work_order_not_accepted",
+  "work_order_declined",
+  "schedule_missing",
+  "schedule_cancelled",
+  "schedule_tentative",
+  "schedule_confirmation_missing",
+  "site_review_missing",
+  "site_not_ok",
+];
+
+/** The sign-off's blockers split: the ones that still refuse, and the ones that warn (each with the next action, when it has one). */
+export function signoffPlan(facts: readonly ReadinessFact[]): {
+  readonly refusals: readonly { readonly line: ReadinessLine; readonly code: string; readonly status: ReadinessStatus }[];
+  readonly warnings: readonly { readonly line: ReadinessLine; readonly code: string; readonly action: string | null }[];
+} {
+  const verdict = signoffAllowed(facts);
+  if (verdict.ok) return { refusals: [], warnings: [] };
+  const warns = verdict.blockers.filter((b) => b.status === "not_ready" && SIGNOFF_WARNING_CODES.includes(b.code));
+  return {
+    refusals: verdict.blockers.filter((b) => !warns.includes(b)),
+    warnings: warns.map((b) => ({ line: b.line, code: b.code, action: factOf(facts, b.line).nextAction?.action ?? null })),
+  };
+}
+
 /** Lines whose status, code or source record differ between the stamped and the current facts. */
 export function staleLines(stamped: readonly ReadinessFact[], current: readonly ReadinessFact[]): readonly ReadinessLine[] {
   assertComplete(stamped, "staleLines (stamped)");

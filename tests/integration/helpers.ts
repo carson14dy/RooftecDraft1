@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import type { RequestPool } from "../../server/db-logins";
 import type { PaymentSeams } from "../../server/payment-inbound";
 import { type Auth, inviteUser } from "../../server/auth";
 import { type BlobStore, localDiskStore } from "../../server/blob";
-import { migrate } from "../../server/migrate";
+import { DEFAULT_MIGRATIONS_DIR, migrate } from "../../server/migrate";
 import { type Runtime, startRuntime } from "../../server/runtime";
 
 /**
@@ -65,7 +65,7 @@ export interface World {
   blobDir: string;
   /** Another signed-in member of a company (A14: the General contractor, Sales and the Project manager seats), inserted as the owner's pool does. */
   addMember(companyId: string, role: string, email: string): Promise<Member>;
-  request(member: Member | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
+  request(member: Member | null, method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: any }>;
   /** Sends raw bytes (a photo chunk) with the given headers. */
   send(member: Member | null, method: string, path: string, bytes: Uint8Array, headers: Record<string, string>): Promise<{ status: number; body: any }>;
   /** Fetches raw bytes (a photo original). */
@@ -103,11 +103,26 @@ export async function endPool(pool: pg.Pool): Promise<void> {
   await pool.end();
 }
 
-/** A fresh, migrated database and its pool. */
-export async function freshDatabase(options: { max?: number } = {}) {
+/** The migrations up to and including a version, copied to a folder (the upgrade-path tests: a database as an older build left it). */
+export function migrationsUpTo(upTo: number): { dir: string; remove: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "rooftec-mig-upto-"));
+  for (const f of readdirSync(DEFAULT_MIGRATIONS_DIR)) if (/^\d{3}_[a-z0-9_]+\.sql$/.test(f) && Number(f.slice(0, 3)) <= upTo) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+  return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+/** A fresh, migrated database and its pool. `upTo` migrates only the files up to that version (the rest is the caller's to apply). */
+export async function freshDatabase(options: { max?: number; upTo?: number } = {}) {
   const db = await createDatabase();
   const pool = new pg.Pool({ connectionString: db.url, max: options.max ?? 5 });
-  await migrate(pool);
+  if (options.upTo === undefined) await migrate(pool);
+  else {
+    const old = migrationsUpTo(options.upTo);
+    try {
+      await migrate(pool, old.dir);
+    } finally {
+      old.remove();
+    }
+  }
   const drop = async () => {
     await endPool(pool);
     await db.drop();
@@ -125,8 +140,8 @@ function cookieFrom(res: Response): string {
  * engineSettings is the test seam for synthetic settings (T11, D9); rulesPack, for a synthetic rules pack (T13);
  * paymentSettings and paymentSeams, for synthetic payment settings and the payment test seams (T14).
  */
-export async function createWorld(options: { blobs?: BlobStore; engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams; city?: ApiOptions["city"] } = {}): Promise<World> {
-  const db = await freshDatabase();
+export async function createWorld(options: { upgrade?: { upTo: number; seed: (world: World) => Promise<void> }; blobs?: BlobStore; engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams; city?: ApiOptions["city"] } = {}): Promise<World> {
+  const db = await freshDatabase(options.upgrade ? { upTo: options.upgrade.upTo } : {});
   const { pool } = db;
   const app = express();
   const listener = app.listen(0);
@@ -146,10 +161,10 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
   const { auth } = runtime;
   app.use("/api", runtime.router);
 
-  const raw = async (method: string, path: string, body: unknown, cookie: string | null) => {
+  const raw = async (method: string, path: string, body: unknown, cookie: string | null, extra: Record<string, string> = {}) => {
     const res = await fetch(`${baseURL}${path}`, {
       method,
-      headers: { "content-type": "application/json", origin: baseURL, ...(cookie ? { cookie } : {}) },
+      headers: { "content-type": "application/json", origin: baseURL, ...(cookie ? { cookie } : {}), ...extra },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const textBody = await res.text();
@@ -186,7 +201,7 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
   const estimatorA = await member(companyA, "estimator", "estimator-a@company-a.test");
   const ownerB = await member(companyB, "owner_admin", "owner-b@company-b.test");
 
-  return {
+  const world: World = {
     pool,
     requests: runtime.requests,
     authPool: runtime.authPool,
@@ -203,8 +218,8 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
     ownerB,
     blobDir,
     addMember: (companyId, role, email) => member(companyId, role, email),
-    request: async (m, method, path, body) => {
-      const r = await raw(method, path, body, m?.cookie ?? null);
+    request: async (m, method, path, body, headers) => {
+      const r = await raw(method, path, body, m?.cookie ?? null, headers);
       return { status: r.status, body: r.body };
     },
     send: async (m, method, path, bytes, headers) => {
@@ -234,6 +249,12 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
       rmSync(blobDir, { recursive: true, force: true });
     },
   };
+  // An upgrade-path world: the database was migrated only up to a version; the caller makes what that build would have left, then the rest is applied.
+  if (options.upgrade) {
+    await options.upgrade.seed(world);
+    await migrate(pool);
+  }
+  return world;
 }
 
 /**
@@ -264,6 +285,8 @@ export async function runtimeOn(w: World, apiOptions: ApiOptions = {}, authExtra
   return {
     baseURL,
     runtime,
+    /** The member's signed-in cookie on this runtime (for a test that calls a service with its own requester). */
+    cookieFor: cookieOf,
     async request(m: Member | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
       const cookie = m ? await cookieOf(m) : null;
       const res = await fetch(`${baseURL}${path}`, {
@@ -299,7 +322,7 @@ export async function signIn(world: World, email: string, password: string): Pro
 }
 
 /** A new Project (and Property) for company A or B, made by its Owner/Admin. */
-export async function newProject(world: World, owner: Member, addressLine: string, where: { state?: string; lat?: number; lng?: number } = {}): Promise<{ projectId: string; propertyId: string }> {
+export async function newProject(world: World, owner: Member, addressLine: string, where: { state?: string; lat?: number; lng?: number } = {}, headers: Record<string, string> = {}): Promise<{ projectId: string; propertyId: string }> {
   const r = await world.request(owner, "POST", "/api/projects", {
     idempotencyKey: `project-${randomBytes(8).toString("hex")}`,
     workType: "replacement",
@@ -308,7 +331,7 @@ export async function newProject(world: World, owner: Member, addressLine: strin
     nextActionDue: "2026-11-12",
     // A60a: a property with no point and no state has no area (unknown); a test that needs one says where the property is.
     property: { addressLine, city: "Sioux Falls", ...where },
-  });
+  }, headers);
   if (r.status !== 201) throw new Error(`project: ${r.status} ${JSON.stringify(r.body)}`);
   // A15: the world's Sales member sold the jobs these helpers build, so his quote and agreement reads open (own job); tests of the scope name other sellers.
   if (owner === world.ownerA) await world.pool.query("update project set sold_by = $2 where id = $1", [r.body.project.id, world.estimatorA.userId]);
@@ -345,8 +368,8 @@ export interface BuiltRoof {
  * Builds a roof through the API: a Project by company A's owner, then structures, sections, exclusions, areas,
  * edges and counts by `measurer` (an Owner/Admin or an Estimator). Fails loudly on any refused step.
  */
-export async function buildRoof(world: World, measurer: Member, addressLine: string, spec: RoofSpec, owner: Member = world.ownerA): Promise<BuiltRoof> {
-  const { projectId, propertyId } = await newProject(world, owner, addressLine);
+export async function buildRoof(world: World, measurer: Member, addressLine: string, spec: RoofSpec, owner: Member = world.ownerA, headers: Record<string, string> = {}): Promise<BuiltRoof> {
+  const { projectId, propertyId } = await newProject(world, owner, addressLine, {}, headers);
   // A15: a Sales person who measures a job is its seller, so the quote routes open its amounts to him (own job).
   await world.pool.query(
     "update project set sold_by = $2 where id = $1 and exists (select 1 from membership m where m.user_id = $2 and m.company_id = project.company_id and m.role = 'estimator')",

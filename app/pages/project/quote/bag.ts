@@ -324,13 +324,16 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   // The margin-floor warning shows at approval to every role that reads the quote but the General contractor (c-asphalt.md:51), whatever the role reads of costs.
   const marginWarn = !gc && ["floor-not-checked", "margin-unset", "overhead-unset"].some((c) => warnCodes.has(c));
 
+  // A sample job's prices are SAMPLE prices (sample 2c, Carson, 2026-12-16): said beside every total; a real job adds nothing.
+  const sampleTag = head.sample === true ? " (SAMPLE prices)" : "";
+
   // ---- the version list, newest first
   const metaOf = (v: QuoteVersionHead) =>
     [
       v.prepared ? tp("Prepared {1} by {2}", momentText(v.prepared.at, zone), v.prepared.name ?? t("a former member")) : "",
       MODE_WORD(v),
       // Unknown is not zero and not silent: a cost-derived version with no total yet (margin unset) says so in its row.
-      gc ? "" : v.total?.known ? tp("Total {1}", money(v.total.value)) : t("Total unknown"),
+      gc ? "" : v.total?.known ? tp("Total {1}", money(v.total.value)) + sampleTag : t("Total unknown"),
       v.state === "returned" && v.stateReason ? tp("{1}: {2}", (v.withdrawn ? t("Withdrawn") : t("Returned")).toLowerCase(), v.stateReason) : "",
     ].filter(Boolean).join(" · ");
   const verList = vers.slice().reverse().map((v) => {
@@ -400,7 +403,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   // An unknown total no longer disables Approve (Carson, 2026-12-16): the server asks for an Acknowledge and the page shows it.
   const apOff = !detail || offline || busy || apDone;
   const kitAp = {
-    on: apOpen, isCo: false, version: tp("Quote v{1} · {2}", x?.number ?? "", jobNumber), totalLabel: t("Total"), total: gc ? t("not shown") : !totalKnown ? t("Unknown").toLowerCase() : money((x!.total as { value: string }).value), after: "", unknown: !totalKnown,
+    on: apOpen, isCo: false, version: tp("Quote v{1} · {2}", x?.number ?? "", jobNumber), totalLabel: t("Total") + sampleTag, total: gc ? t("not shown") : !totalKnown ? t("Unknown").toLowerCase() : money((x!.total as { value: string }).value), after: "", unknown: !totalKnown,
     untilLabel: t("Price valid until"), untilHelp, chg, hasChg: chg.length > 0, noChg: chg.length === 0,
     why: !can.approve ? t("An Owner, an Admin or a Project manager approves a quote version.") : offline ? t("Needs a connection") : "",
     off: apOff, label: busy ? t("Approving…") : t("Approve"),
@@ -513,9 +516,9 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
       modeText: MODE_WORD(x!), hasRate: false, rate: "", lineNote: sup && !isCur ? tp("· superseded by v{1}", sup.number) : isCur && vers.length > 1 ? tp("· v{1} superseded", x!.number - 1) : "",
       addUnk: false, hasGarage: false, garageLab: "", garStyle: "", rows, lines, adj, hasAdj: adj.length > 0,
       sqLine: view?.draft?.laborSquares?.total ? (view.draft.laborSquares.total.known ? tp("{1} squares", grouped(view.draft.laborSquares.total.value)) : tp("{1} squares known", grouped(view.draft.laborSquares.knownPart))) : "",
-      totalKnown, totalText: totalKnown ? money((x!.total as { value: string }).value) : "", totalLink: false, totalBare: !gc && !totalKnown, blkLink: "",
+      totalKnown, totalText: totalKnown ? money((x!.total as { value: string }).value) + sampleTag : "", totalLink: false, totalBare: !gc && !totalKnown, blkLink: "",
       laborText: costs && view?.draft?.labor ? (view.draft.labor.total.known ? money(view.draft.labor.total.value) : tp("unknown ({1})", view.draft.labor.total.reason)) : "",
-      bigText: gc ? "" : totalKnown ? money((x!.total as { value: string }).value) : t("Unknown"), typedLab: totalKnown && x!.pricing.mode === "final-entered",
+      bigText: gc ? "" : totalKnown ? money((x!.total as { value: string }).value) + sampleTag : t("Unknown"), typedLab: totalKnown && x!.pricing.mode === "final-entered",
       knownLine: !gc && !totalKnown && !!known, knownText: known ? money(known) : "", knownWhat: t(" base on measured squares."),
       apprLine: approvedPill && ["approved", "issued", "accepted"].includes(x!.state) ? approvedPill : "",
       storedLine: doc ? t("The customer document is stored with its fingerprint. It never changes.") : "",

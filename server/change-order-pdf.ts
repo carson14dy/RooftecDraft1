@@ -7,10 +7,10 @@ import { textPdf } from "./pdf";
  * are changeOrderLines(): entered and measured values only, nothing internal. The title and footer carry no id, number or
  * day, so the same document always gives the same bytes.
  */
-export function renderChangeOrderPdf(doc: ChangeOrderDocument): Uint8Array {
+export function renderChangeOrderPdf(doc: ChangeOrderDocument, sampleNote?: string): Uint8Array {
   return textPdf(
     "Change order",
     changeOrderLines(doc).map((l) => ({ ...l })),
-    { footer: (page, pages) => `Change order - page ${page} of ${pages}` },
+    { footer: (page, pages) => `Change order - page ${page} of ${pages}`, ...(sampleNote === undefined ? {} : { sampleNote }) },
   );
 }

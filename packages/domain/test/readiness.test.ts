@@ -11,7 +11,9 @@ import {
   factsCanonical,
   factsForRole,
   readinessFacts,
+  SIGNOFF_WARNING_CODES,
   signoffAllowed,
+  signoffPlan,
   staleLines,
 } from "../src/readiness";
 import { unknown, known } from "../src/unknown";
@@ -118,6 +120,25 @@ describe("FX11 readiness fixture", () => {
       expect(signoffAllowed(facts).ok).toBe(c.expect.signoff ?? false);
     });
   }
+
+  it("signoffPlan: the thirteen warned codes warn, every other blocker (agreement, deposit, permit and holds, crew documents, unknown) still refuses", () => {
+    expect(signoffPlan(baseFacts)).toEqual({ refusals: [], warnings: [] });
+    expect(SIGNOFF_WARNING_CODES).toHaveLength(13);
+    const warned = new Set<string>();
+    const refused = new Set<string>();
+    for (const c of fx.cases) {
+      const plan = signoffPlan(caseFacts(c));
+      for (const x of plan.warnings) warned.add(x.code);
+      for (const x of plan.refusals) refused.add(x.code);
+    }
+    for (const code of warned) expect(SIGNOFF_WARNING_CODES).toContain(code);
+    for (const code of refused) expect(SIGNOFF_WARNING_CODES).not.toContain(code);
+    for (const code of ["agreement_missing", "signature_evidence_missing", "payment_unknown", "deposit_not_paid", "order_hold", "permit_missing", "permit_not_pulled", "crew_documents_other_member", "crew_document_expired", "w9_missing", "materials_quantity_unknown"]) {
+      expect(SIGNOFF_WARNING_CODES).not.toContain(code);
+    }
+    // a warned line carries its next action; the others are kept as they are
+    expect([...warned].length).toBeGreaterThan(0);
+  });
 
   it("base facts are not changed by running cases", () => {
     const before = JSON.stringify(baseFacts, (_k, v: unknown) => (typeof v === "bigint" ? v.toString() : v));

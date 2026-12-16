@@ -9,8 +9,8 @@ import { clientFor } from "./addresses";
 
 // A36b PR 4: the Hidden condition card, the signed form and the apply on /projects/:id/production, on a seeded executed agreement. As the General contractor on a job assigned to him he records
 // what the crew found (soft decking, sheets, where, and the photos he chooses) and starts a change request from the banner; he reads "Scope change: …" and no amount. The Owner reads who recorded it and that the
-// hidden-condition prices are unknown (PRC-10), prices the request, approves it and uploads the signed form; Apply stays off with the design's practice-copy line (D113.10), so nothing is
-// accepted and the contract total does not move. The Project manager and Sales read the banner and are offered no start. Synthetic data only. Needs DATABASE_URL and BETTER_AUTH_SECRET (CI's e2e job starts PostgreSQL with PostGIS).
+// hidden-condition prices are unknown (PRC-10), prices the request, approves it and uploads the signed form; Apply is on (Carson, 2026-12-16, D113.10 lifted): without a signed form it shows the server's warning, with one it applies, and the contract total
+// moves. The Project manager and Sales read the banner and are offered no start. Synthetic data only. Needs DATABASE_URL and BETTER_AUTH_SECRET (CI's e2e job starts PostgreSQL with PostGIS).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 test.use({ actionTimeout: 15_000 });
@@ -229,7 +229,8 @@ test("the General contractor records what the crew found, reads 'Scope change', 
     await expect(dlg.getByRole("checkbox", { name: /^Decking and repairs photo, taken / })).not.toBeChecked();
     await expect(dlg.getByRole("checkbox", { name: /^Inspection photo, taken / })).not.toBeChecked();
     await dlg.getByRole("button", { name: "Record" }).click();
-    await expect(dlg).toContainText("Choose at least one photo of it.");
+    // Carson, 2026-12-16: "Nothing for the owner should be blocked". No photo is a warning now: nothing is recorded until Record is pressed again.
+    await expect(dlg).toContainText("A hidden condition is normally reported with at least one photo of it, and this one has none.");
     await expect(page.getByText("What the crew found is recorded.", { exact: true })).toHaveCount(0);
     expect((await inspection()).current.known).toBe(false);
     await dlg.getByRole("checkbox", { name: /^Inspection photo, taken / }).check();
@@ -270,7 +271,7 @@ test("the General contractor records what the crew found, reads 'Scope change', 
   }
 });
 
-test("the Owner reads who recorded it and that the price is unknown (PRC-10), then prices, approves and uploads the signed form, and Apply stays off with the practice-copy line: nothing is accepted", async ({ browser }) => {
+test("the Owner reads who recorded it and that the price is unknown (PRC-10), then prices, approves and uploads the signed form; Apply warns without it, then applies the change order", async ({ browser }) => {
   const reqs = await requestsOf();
   const { ctx, page } = await signedIn(browser, owner, 11);
   const errors: string[] = [];
@@ -301,11 +302,21 @@ test("the Owner reads who recorded it and that the price is unknown (PRC-10), th
     const article = changes.locator(`article:has(#pg-co-h-${versionId})`);
     await expect(article).toContainText("Approved");
     await expect(page.getByRole("button", { name: /Send by/ })).toHaveCount(0);
-    // Apply is offered but always off (the design's D113.10): the practice-copy line stands first, and the signed form comes next.
-    const PRACTICE = "Practice copy: it changes nothing until a real change order is allowed.";
-    await expect(article.getByRole("button", { name: "Apply change order…" })).toBeDisabled();
-    await expect(article).toContainText(PRACTICE);
-    await expect(article).toContainText("Upload the signed form first.");
+    // Apply is on (Carson, 2026-12-16; D113.10 lifted). With no signed form on file the card says so and still offers it; a press shows the server's sentences and nothing is applied until they are acknowledged.
+    const NOSIGNED = "No signed form is on file for this change order. You can still apply it: you will be asked to acknowledge that none was on file.";
+    await expect(article.getByRole("button", { name: "Apply change order…" })).toBeEnabled();
+    await expect(article).toContainText(NOSIGNED);
+    await expect(article).not.toContainText("Practice copy");
+    await expect(article).not.toContainText("Upload the signed form first.");
+    await article.getByRole("button", { name: "Apply change order…" }).click();
+    const warn = page.getByRole("dialog").filter({ hasText: "Apply change order v" });
+    await expect(warn.getByRole("button", { name: "Apply", exact: true })).toBeEnabled();
+    await warn.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(warn).toContainText("Rule: a change order is accepted on the customer's returned signed copy. No signed copy of change order v");
+    await expect(warn.getByRole("button", { name: "Acknowledge and apply" })).toBeEnabled();
+    expect(((await call("GET", `/api/quote-versions/${versionId}`)).body).version.state).not.toBe("accepted");
+    await warn.getByRole("button", { name: "Close apply the change order" }).click();
+    await expect(warn).toHaveCount(0);
     // The upload: a file and the way it came back are both required.
     await article.getByRole("button", { name: "Upload the signed form…" }).click();
     const up = page.getByRole("dialog").filter({ hasText: "Upload the signed form" });
@@ -321,20 +332,24 @@ test("the Owner reads who recorded it and that the price is unknown (PRC-10), th
     expect(files.returnFiles).toHaveLength(1);
     await expect(article).toContainText("Signed form recorded");
     await expect(article).toContainText("Signed PDF returned");
-    // Even with the signed form on file Apply stays off, with the practice-copy line; the "upload first" line is gone.
-    await expect(article.getByRole("button", { name: "Apply change order…" })).toBeDisabled();
-    await expect(article).toContainText(PRACTICE);
-    await expect(article).not.toContainText("Upload the signed form first.");
-    // Nothing was accepted: the version is still approved or issued, the contract total has not moved, and no change is applied.
+    // With the signed form on file the card's no-form line is gone and Apply is on.
+    await expect(article.getByRole("button", { name: "Apply change order…" })).toBeEnabled();
+    await expect(article).not.toContainText(NOSIGNED);
+    await expect(article).not.toContainText("Practice copy");
+    // Apply: with a signed form on file there is nothing to acknowledge, so one press applies it.
+    await article.getByRole("button", { name: "Apply change order…" }).click();
+    const go = page.getByRole("dialog").filter({ hasText: "Apply change order v" });
+    await go.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(page.getByText(/^Change order v\d+ applied\.$/)).toBeVisible();
+    // The version is accepted, the contract total moved to the new contract, and the change is applied.
     const after = (await call("GET", `/api/quote-versions/${versionId}`)).body;
-    expect(["approved", "issued"]).toContain(after.version.state);
+    expect(after.version.state).toBe("accepted");
     const orders = (await call("GET", `/api/projects/${projectId}/change-orders`)).body as { contractTotal: string; changes: Array<{ state: string }> };
-    expect(orders.changes.filter((v) => v.state === "accepted")).toEqual([]);
-    expect(Number(orders.contractTotal)).toBe(925_000);
-    await expect(changes).toContainText(/Contract in force v\d+ · \$9,250\.00/);
-    await expect(changes).not.toContainText("$9,700.00 ·");
-    await expect(changes).toContainText("No changes to this job have been applied.");
-    await expect(page.locator(".pg-tiles")).toHaveCount(0);
+    expect(orders.changes.filter((v) => v.state === "accepted")).toHaveLength(1);
+    expect(Number(orders.contractTotal)).toBe(970_000);
+    await expect(changes).toContainText(/Contract in force v\d+ · \$9,700\.00/);
+    await expect(changes).not.toContainText("No changes to this job have been applied.");
+    await expect(page.locator(".pg-tiles")).not.toHaveCount(0);
     const text = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
     expect(text).not.toMatch(/ridge vent|roof vents|42 ft/);
     expect(designSample().filter((n) => text.includes(n))).toEqual([]);
@@ -364,12 +379,12 @@ test("the Owner reads the hidden-condition banner in Español: the recorded, pho
   }
 });
 
-test("the General contractor reads no applied change and no amount, and no tiles, since nothing was applied", async ({ browser }) => {
+test("the General contractor reads the applied change and its tiles, and no amount", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, gc, 12);
   try {
     await page.goto(`/projects/${projectId}/production`);
-    await expect(card(page)).toContainText("No changes to this job have been applied.");
-    await expect(page.locator(".pg-tiles")).toHaveCount(0);
+    await expect(card(page)).not.toContainText("No changes to this job have been applied.");
+    await expect(page.locator(".pg-tiles")).not.toHaveCount(0);
     await expect(card(page)).toContainText("Scope change. No amounts are shown here.");
     expect(await card(page).innerText()).not.toContain("$");
   } finally {

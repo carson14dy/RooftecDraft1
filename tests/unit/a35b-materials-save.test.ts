@@ -195,16 +195,19 @@ describe("Returns (PG-ACT return)", () => {
     expect(await saveSheet(env({ orders: [delivered()], ui: { sheet: "act", mode: "return", f: { units: "1" } } }))).toMatchObject({ done: false, err: { line: "Choose the line." } });
   });
 
-  it("needs a photo and units up to what was delivered and not yet returned, and sends nothing otherwise", async () => {
+  it("sends a return with or without its photo, and with units past what was delivered (the server warns, Gates 3), but never fewer than one", async () => {
     const { f, calls } = fake(docOk);
     const run = (units: string, files: SaveEnv["files"] = { photo }) => saveSheet(env({ orders: [delivered()], f, files, ui: { sheet: "act", mode: "return", actRow: id(1), f: { units } } }));
-    expect(await run("2", {})).toMatchObject({ done: false, err: { photo: "A return needs a photo of the slip or the items." } });
-    expect(await run("7")).toMatchObject({ done: false, err: { units: "More than was delivered. 6 can be returned." } });
     expect(await run("0")).toMatchObject({ done: false, err: { units: "Enter a whole number of units, 1 or more." } });
     expect(calls).toEqual([]);
-    // Returned units are not returnable twice.
-    const twice = order(10, "execution_draft", [line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "delivered", 6), ev(id(1), "returned", 5)])]);
-    expect(await saveSheet(env({ orders: [twice], f, files: { photo }, ui: { sheet: "act", mode: "return", actRow: id(1), f: { units: "2" } } }))).toMatchObject({ done: false, err: { units: "More than was delivered. 1 can be returned." } });
+    // no photo: the return goes without a document, and the server asks for the Acknowledge
+    expect(await run("2", {})).toMatchObject({ done: true });
+    expect(calls.map((c) => c.path)).toEqual([`/api/material-order-lines/${id(1)}/events`]);
+    expect(calls[0]!.body).toMatchObject({ kind: "returned", units: "2" });
+    expect(calls[0]!.body.jobDocumentId).toBeUndefined();
+    // more than was delivered: sent as typed
+    expect(await run("7", {})).toMatchObject({ done: true });
+    expect(calls[1]!.body).toMatchObject({ kind: "returned", units: "7" });
   });
 
   it("the General contractor files no return photo, so no return is written for him even if one is forced", async () => {

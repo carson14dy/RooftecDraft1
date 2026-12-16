@@ -279,8 +279,8 @@ test("a queued Do not knock strikes the door at once and takes no second result"
     await page.locator("#kit-dnk-b").click();
     const sheet = page.locator('[data-sh-pop="P-100"]');
     await sheet.getByRole("button", { name: "Mark do not knock", exact: true }).click();
-    // No reason picked: nothing is saved and the sheet stays.
-    await expect(sheet).toContainText("Pick why: Sign posted or Asked not to return.");
+    // No reason picked: it warns (Gates 3: nothing is blocked), nothing is queued yet and the sheet stays.
+    await expect(sheet).toContainText("Do not knock is recorded with a reason (Sign posted, or Asked not to return) and none was chosen. It will show as reason not recorded. Press Mark do not knock again to Acknowledge.");
     expect(((await readStore(page, "outbox")) ?? []).length).toBe(0);
     await sheet.getByRole("button", { name: "Sign posted", exact: true }).click();
     await sheet.getByRole("button", { name: "Mark do not knock", exact: true }).click();
@@ -447,6 +447,37 @@ test("a request that never answers does not block the next send", async ({ brows
     await expect.poll(async () => (await eventsOf(ids.s3)).length, { timeout: 30_000 }).toBe(1);
     await expect.poll(async () => ((await readStore(page, "outbox")) ?? []).length, { timeout: 30_000 }).toBe(0);
     expect(posts).toBeGreaterThanOrEqual(2);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Do not knock with no reason warns once, then a second press queues it with the reason not recorded", async ({ browser, baseURL }) => {
+  const { ctx, page, errors } = await open(browser, baseURL, "sales", 20);
+  try {
+    await page.goto("/canvass/phone");
+    await ready(page, ids.d1);
+    await ctx.setOffline(true);
+    await row(page, ids.d1).click();
+    await expect(doorSheet(page)).toContainText(short(ids.d1));
+    await page.locator("#kit-dnk-b").click();
+    const sheet = page.locator('[data-sh-pop="P-100"]');
+    const press = sheet.getByRole("button", { name: "Mark do not knock", exact: true });
+    await press.click();
+    await expect(sheet).toContainText("Press Mark do not knock again to Acknowledge.");
+    expect(((await readStore(page, "outbox")) ?? []).filter((q) => (q as { buildingId: string }).buildingId === ids.d1 && (q as { dnk: boolean }).dnk).length).toBe(0);
+    // Nothing is blocked: the second press queues it with no reason, and it carries the acknowledgement.
+    await press.click();
+    await expect(sheet).toHaveCount(0);
+    await expect(row(page, ids.d1)).toHaveClass(/is-dnk/);
+    const queued = ((await readStore(page, "outbox")) as Array<{ buildingId: string; dnk: boolean; body: string }>).filter((q) => q.buildingId === ids.d1 && q.dnk);
+    expect(queued.length).toBe(1);
+    const sent = JSON.parse(queued[0]!.body) as { dnkReason?: string; acknowledge?: string[] };
+    expect(sent.dnkReason).toBeUndefined();
+    expect(sent.acknowledge?.length).toBe(1);
+    await row(page, ids.d1).click();
+    await expect(doorSheet(page)).toContainText("Do not knock is permanent."); // the reason reads "unknown" offline: the phone holds none
     expect(errors).toEqual([]);
   } finally {
     await ctx.close();

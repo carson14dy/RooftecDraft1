@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate } from "react-router";
 
 import { useViewer } from "../../lib/viewer";
-import { alreadyNote, sampleFailure, sampleView, SJ, stepLine, type SampleStep, type SampleView } from "../../paper/sample-job-live";
+import { alreadyNote, lotHeading, sampleFailure, sampleLots, sampleView, SJ, stepLine, type SampleLot, type SampleStep, type SampleView } from "../../paper/sample-job-live";
 import { call } from "../../paper/two-factor-live";
 
 export function SampleJobPage() {
@@ -15,6 +15,7 @@ export function SampleJobPage() {
   const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState("");
   const [steps, setSteps] = useState<SampleStep[]>([]);
+  const [lots, setLots] = useState<SampleLot[]>([]);
   const [problem, setProblem] = useState("");
 
   const read = useCallback(async (): Promise<boolean> => {
@@ -36,6 +37,7 @@ export function SampleJobPage() {
     setProblem("");
     setNote("");
     setSteps([]);
+    setLots([]);
     try {
       const r = await call("POST", "/api/sample-job").catch(() => ({ status: 0, body: null }));
       if (r.status !== 200 && r.status !== 201) {
@@ -44,6 +46,7 @@ export function SampleJobPage() {
       }
       setNote(r.body?.status === "added" ? SJ.added : alreadyNote(r.body));
       setSteps(Array.isArray(r.body?.steps) ? r.body.steps : []);
+      setLots(sampleLots(r.body));
       await read();
     } finally {
       setBusy("");
@@ -63,7 +66,8 @@ export function SampleJobPage() {
         setProblem(sampleFailure(r.status, r.body?.error, r.body?.message));
         return;
       }
-      setNote(SJ.removed);
+      setNote(`${SJ.removed} ${SJ.tilesNote}`);
+      setLots([]);
       await read();
     } finally {
       setBusy("");
@@ -87,7 +91,23 @@ export function SampleJobPage() {
           )}
         </p>
       ) : problem ? null : <p style={{ margin: 0 }}>{SJ.loading}</p>}
-      {steps.length > 0 ? (
+      {lots.length > 0 ? (
+        <div>
+          <h2 style={{ fontSize: 16, margin: "0 0 4px" }}>{SJ.lotsTitle}</h2>
+          <ul data-testid="sample-lots" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 8 }}>
+            {lots.map((l) => (
+              <li key={l.lot} data-testid={`sample-lot-${l.lot}`}>
+                {lotHeading(l)}
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {l.steps.map((s) => (
+                    <li key={s.step}>{stepLine(s)}</li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : steps.length > 0 ? (
         <div>
           <h2 style={{ fontSize: 16, margin: "0 0 4px" }}>{SJ.stepsTitle}</h2>
           <ul data-testid="sample-steps" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>

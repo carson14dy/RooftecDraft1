@@ -27,6 +27,9 @@ declare
   v_ftc timestamptz;
   v_hold timestamptz;
 begin
+  if tg_op = 'DELETE' and coalesce(current_setting('rooftec_sample.purge', true), '') = 'on' and current_user <> 'rooftec_app' then
+    return old;
+  end if;
   if tg_op = 'DELETE' then
     raise exception 'agreement % is never deleted; void it', old.id using errcode = 'insufficient_privilege';
   end if;

@@ -218,6 +218,13 @@ describe.skipIf(!hasDatabase)("legal 1: the agreement-area legal stops warn and 
     expect(ran.status, JSON.stringify(ran.body)).toBe(200);
     expect(ran.body.agreement.state).toBe("executed");
     expect((await history(r.projectId)).length).toBe(1);
+
+    // The executed copy the execute queued is a Spanish paper too: it is never handed over (nothing sends that did not before), and its row stays queued.
+    const copies = (await w.pool.query("select id, status from delivery where agreement_id = $1 and purpose = 'executed_copy'", [r.agreementId])).rows;
+    expect(copies.map((x) => x.status)).toEqual(["queued"]);
+    const handed = await api("POST", `/deliveries/${copies[0].id}/handoff`, {});
+    expect([handed.status, handed.body.error], JSON.stringify(handed.body)).toEqual([409, "spanish_wording_not_lawyer_approved"]);
+    expect((await w.pool.query("select status from delivery where id = $1", [copies[0].id])).rows[0].status).toBe("queued");
   });
 
   it("an impossible execute still says what to add, with nothing to acknowledge", async () => {

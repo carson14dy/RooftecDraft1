@@ -5,7 +5,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import { syncModal, trapTab } from "../../../kit/Sheet";
+import { type ShownWarning, type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { newKey } from "../../../lib/api";
 import type { MemberRole } from "../../../lib/viewer";
 import { useOnline } from "../../../shell/hooks";
@@ -16,7 +18,7 @@ import { type Actions, followUps, handWhat, NO_UI, paymentsBag, UNREAD_LINE, typ
 import { readsLedger, usePaymentsData } from "./data";
 import { acceptProposal, decideProposal } from "./proposal";
 import type { KeyBook } from "../materials/actions";
-import { handedTo, type FollowStep, handOffQueued, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, SEND_CHANNEL, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
+import { handedTo, type FollowStep, handOffQueued, moveDelivery, type Outcome, planAsk, planSheet, type Plan, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, SEND_CHANNEL, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
 import { t, tp } from "./words";
 import { isSampleHead, SAMPLE_NO_SEND } from "../../../lib/sample-send";
 
@@ -86,10 +88,19 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
   const [resumed, setResumed] = useState<{ busy: boolean; lines: string[] }>({ busy: false, lines: [] });
   // The follow-ups of a handed electronic hand-over (page-owned: the generated hand-over row has no such control): which row is working, and the server's words per row.
   const [fu, setFu] = useState<{ busy: string; msg: Record<string, string> }>({ busy: "", msg: {} });
+  // Gates 2 (docs/spec/acknowledge.md): a rule that warns and never stops. `refused` is a sheet's request the server answered with 409 acknowledge_required: its warnings are shown with Acknowledge
+  // (the sheet closes, nothing was written), and the same request goes again once each is acknowledged. `pressed` holds the presses no request has recorded yet.
+  const [refused, setRefused] = useState<{ warnings: WarningView[]; plan: Extract<Plan, { ok: true }> } | null>(null);
+  const [pressed, setPressed] = useState<Record<string, string>>({});
+  const pressedRef = useRef(pressed);
+  pressedRef.current = pressed;
+  const refusedRef = useRef(refused);
+  refusedRef.current = refused;
+  const acking = useRef(false);
   const fuBusy = useRef(false);
   // The day the link stops is entered by the person (the server has no default lifetime), so "Send by email" first asks for it, then runs the send.
   // `again` holds the people the person ticked "Hand again" for (by project contact): who was already handed comes from the deliveries read, not from this page's memory.
-  const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean> } | null>(null);
+  const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean>; warnings?: WarningView[]; ack?: string[] } | null>(null);
   // Who this page handed since the deliveries were last read (until the new read replaces that one): a second click cannot hand the paper to the same person before the read catches up.
   const justHanded = useRef<{ at: unknown; ids: Set<string> } | null>(null);
   // The office popup manager's toast (app/routes/project-*.tsx passes it beside the frame bag, from useOffice()).
@@ -111,6 +122,8 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
     setAsk(null);
     setResumed({ busy: false, lines: [] });
     setFu({ busy: "", msg: {} });
+    setRefused(null);
+    setPressed({});
     fuBusy.current = false;
     handing.current = false;
     reqNo.current = { hand: reqNo.current.hand + 1, resume: reqNo.current.resume + 1, fu: reqNo.current.fu + 1 };
@@ -131,6 +144,35 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
       if (o.reload) reload();
     },
     [reload, say],
+  );
+
+  /** Acknowledge: the press is carried; once every warning the server asked about is acknowledged, the refused request goes again with their fingerprints. */
+  const acknowledge = useCallback(
+    (fingerprint: string) => {
+      const at = new Date().toISOString();
+      const next = { ...pressedRef.current, [fingerprint]: pressedRef.current[fingerprint] ?? at };
+      pressedRef.current = next;
+      setPressed(next);
+      const r = refusedRef.current;
+      if (!r || acking.current || r.warnings.some((w) => !w.acknowledged && !next[w.fingerprint])) return;
+      const again = { ...r.plan, body: withAcknowledged(r.plan.body, Object.keys(next)) };
+      acking.current = true;
+      setUi((u) => ({ ...u, busy: true }));
+      void runSheet((...x) => fetch(...x), again)
+        .then((o) => {
+          setUi((u) => ({ ...u, busy: false }));
+          if (o.warnings) return setRefused({ warnings: o.warnings, plan: again });
+          setRefused(null);
+          setPressed({});
+          if (o.done) finish(o);
+          else {
+            say(o.msg ?? "");
+            if (o.reload) reload();
+          }
+        })
+        .finally(() => (acking.current = false));
+    },
+    [finish, reload, say],
   );
 
   const act: Actions = useMemo(
@@ -164,7 +206,13 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
           return;
         }
         setUi((u) => ({ ...u, busy: true, msg: "" }));
-        void runSheet((...x) => fetch(...x), plan).then(finish);
+        void runSheet((...x) => fetch(...x), plan).then((o) => {
+          if (!o.warnings) return finish(o);
+          // The server asks to acknowledge first: the sheet closes and the warnings show with Acknowledge; nothing was written.
+          setUi((u) => ({ ...NO_UI, filter: u.filter }));
+          setPressed({});
+          setRefused({ warnings: o.warnings, plan });
+        });
       },
       send: (documentId, channel) => {
         if (isSampleHead(dataRef.current.head)) return say(SAMPLE_NO_SEND);
@@ -256,7 +304,7 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
   };
   // The asked-for day is typed; the request goes to the people not yet handed this paper by this channel (and those ticked "Hand again"), and its key is built from
   // that set, so a changed set is a different request with a new idempotency key. Nothing is sent until "Make the link".
-  const runAsk = () => {
+  const runAsk = (acknowledged: readonly string[] = ask?.ack ?? []) => {
     if (!ask || sending.current || !today) return;
     const { doc, entry } = paperOf(ask.doc, ask.channel);
     if (!doc || !entry?.recipients.length) {
@@ -273,8 +321,10 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
     sending.current = true;
     sendKeys.current[k] ??= newKey();
     const read = data.deliveries;
-    void runSend((...x) => fetch(...x), doc, ask.channel, send, sendKeys.current[k]!, day)
+    void runSend((...x) => fetch(...x), doc, ask.channel, send, sendKeys.current[k]!, day, acknowledged)
       .then((o) => {
+        // Gates 2: the server asks to acknowledge first; nothing was written, so the same request goes again after Acknowledge.
+        if (o.warnings) return setAsk((a) => (a ? { ...a, warnings: o.warnings, err: "" } : a));
         // New links join the ones still shown for the same paper (a retry hands over only the rows not yet handed); a send with none leaves them alone.
         if (o.links.length) setLinks((cur) => ({ doc: ask.doc, items: [...(cur && cur.doc === ask.doc ? cur.items.filter((x) => !o.links.some((n) => n.uri === x.uri)) : []), ...o.links] }));
         if (o.handedIds?.length) {
@@ -358,12 +408,24 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
 
   // The Owner's or an Admin's three reads decide the ledger's loading and unavailable states (the generated panels sit inside the ledger card, which is not drawn
   // until the payments are read).
+  useEffect(() => {
+    if (refused) document.getElementById("pg-warnings")?.focus();
+  }, [refused]);
   const ledger = readsLedger(role);
   const waiting = ledger && (data.payments === "loading" || data.agreement === "loading") && data.head !== "loading";
   const failed = ledger && !waiting && [data.payments, data.agreement, data.deliveries].some((x) => x === "unavailable" || x === "missing" || x === "denied");
   return (
     <div data-sh-words style={{ display: "contents" }}>
       {Page(v)}
+      {refused ? (
+        <div id="pg-warnings" tabIndex={-1}>
+          <AcknowledgeWarnings
+            warnings={refused.warnings.map((w): ShownWarning => ({ ...w, acknowledged: w.acknowledged ?? (pressed[w.fingerprint] ? { by: "", at: pressed[w.fingerprint]!, pending: true as const } : null) }))}
+            onAcknowledge={acknowledge}
+            busy={ui.busy}
+          />
+        </div>
+      ) : null}
       {waiting ? (
         <p className="kit-p" role="status">
           {t("Loading the payments…")}
@@ -488,6 +550,15 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
                   </div>
                 ))
             : null}
+          <AcknowledgeWarnings
+            warnings={(ask.warnings ?? []).map((w) => ((ask.ack ?? []).includes(w.fingerprint) && !w.acknowledged ? { ...w, acknowledged: { by: "", at: "", pending: true as const } } : w))}
+            busy={sending.current}
+            onAcknowledge={(fp) => {
+              const next = [...new Set([...(ask.ack ?? []), fp])];
+              setAsk({ ...ask, ack: next });
+              if ((ask.warnings ?? []).every((w) => w.acknowledged || next.includes(w.fingerprint))) runAsk(next);
+            }}
+          />
           {ask.err ? (
             <p className="kit-p" role="alert">
               {ask.err}

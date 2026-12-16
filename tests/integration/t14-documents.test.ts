@@ -121,13 +121,14 @@ describe.skipIf(!hasDatabase)("T14: payment documents", () => {
     expect(err.status).toBe(409);
   });
 
-  it("3. another key for the same installment is already_invoiced", async () => {
+  it("3. another key for the same installment warns (payment.second_invoice, gates 2) and names the first invoice", async () => {
     const s = await fresh();
     const first = await invoice(s, "deposit");
     const err = await attempt(() => invoice(s, "deposit"));
     expect(err.status).toBe(409);
-    expect(err.code).toBe("already_invoiced");
-    expect(err.extra.documentId).toBe(first.document.id);
+    expect(err.code).toBe("acknowledge_required");
+    expect((err.extra as { warnings: Array<{ key: string; values: Record<string, unknown> }> }).warnings.map((x: { key: string }) => x.key)).toEqual(["payment.second_invoice"]);
+    expect((err.extra as { warnings: Array<{ key: string; values: Record<string, unknown> }> }).warnings[0]!.values.existingInvoiceId).toBe(first.document.id);
   });
 
   it("4. the progress invoice counts the settled deposit; a paid deposit has nothing due", async () => {
@@ -141,14 +142,14 @@ describe.skipIf(!hasDatabase)("T14: payment documents", () => {
     expect(err.code).toBe("nothing_due");
   });
 
-  it("5. without the contractor's legal name the invoice is 409 required_fields", async () => {
+  it("5. without the contractor's legal name the invoice warns (payment_document.required_fields, gates 2) and names the field", async () => {
     const s = await fresh();
     await setS49(w, w.ownerA, { legalName: null });
     try {
       const err = await attempt(() => invoice(s, "deposit"));
       expect(err.status).toBe(409);
-      expect(err.code).toBe("required_fields");
-      expect(err.extra.missing).toContain("legal name");
+      expect(err.code).toBe("acknowledge_required");
+      expect((err.extra as { warnings: Array<{ key: string; values: Record<string, unknown> }> }).warnings[0]).toMatchObject({ key: "payment_document.required_fields", values: { missing: ["legal name"] } });
     } finally {
       await setS49(w);
     }

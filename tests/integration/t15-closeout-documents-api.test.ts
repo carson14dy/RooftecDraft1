@@ -403,7 +403,7 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
     expect(fresh.status, JSON.stringify(fresh.body)).toBe(201);
   });
 
-  it("c5. after an accepted change the root v1 cannot be sent again as a quote (superseded); c3 keeps the invoice and executed copy sendable", async () => {
+  it("c5. after an accepted change the root v1 sent again as a quote warns (superseded) and a row queued before it warns at hand-over; c3 keeps the invoice and executed copy sendable", async () => {
     const e = await executedAt(w, "10000.00");
     const queued = await deliver({ purpose: "quote", versionId: e.versionId, recipients: inPerson(e) });
     await asOwner(async (c) => {
@@ -412,12 +412,16 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
       await acceptChange(c, ch.versionId);
     });
     const again = await deliver({ purpose: "quote", versionId: e.versionId, recipients: inPerson(e) });
-    expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "superseded"]);
-    // a quote delivery queued before the change is suppressed at hand-over, as on A11
+    // Gates 2: a newer version warns (acknowledge_required) and no longer stops the queue; the row it would make waits for the press.
+    expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "acknowledge_required"]);
+    expect(again.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.superseded_version"]);
+    // a quote delivery queued before the change warns at hand-over (it was suppressed as superseded on A11; gates 2: Acknowledge, never a stop)
     expect(queued.status, JSON.stringify(queued.body)).toBe(201);
-    const sent = await w.request(w.ownerA, "POST", `/api/deliveries/${queued.body.deliveries[0].id}/handoff`, {});
-    expect(sent.body.status, JSON.stringify(sent.body)).toBe("suppressed");
-    expect(sent.body.suppressedReason ?? sent.body.reason).toBe("superseded");
+    const rowId = queued.body.deliveries[0].id as string;
+    const sent = await w.request(w.ownerA, "POST", `/api/deliveries/${rowId}/handoff`, {});
+    expect([sent.status, sent.body.error], JSON.stringify(sent.body)).toEqual([409, "acknowledge_required"]);
+    expect(sent.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.superseded_version"]);
+    expect((await w.pool.query("select status from delivery where id = $1", [rowId])).rows[0].status).toBe("queued");
   });
 
   it("b3. the labor-years race: the company's years change between the read and the write, and the record answers 409 labor_years_changed", async () => {

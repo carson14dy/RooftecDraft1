@@ -363,6 +363,9 @@ describe("the sheets' bodies", () => {
     expect(await runSheet(reply(400, { error: "invalid", message: "occurredOn is a day between the agreement's first day (2026-12-01) and today.", field: "occurredOn" }), plan)).toMatchObject({ done: false, err: { date: expect.stringContaining("occurredOn") } });
     const sch = planSheet(env("sch", { a0: "3,000.00", a1: "3,000.00", a2: "3,250.00", u0: "a", u1: "b", u2: "c" })) as Extract<ReturnType<typeof planSheet>, { ok: true }>;
     expect(await runSheet(reply(409, { error: "schedule_moved", message: "The schedule changed since this page was loaded. Reload and enter it again." }), sch)).toMatchObject({ done: false, reload: true, msg: expect.stringContaining("schedule changed") });
+    // Gates 2 (Carson, 2026-12-16): a rule that warns answers 409 acknowledge_required; the sheet is not refused, the warnings come back to be acknowledged.
+    const ask = { warnings: [{ key: "payment.deposit_over_cap", text: "The deposit would pass the cap of $1,000.00.", values: {}, fingerprint: "f".repeat(64), acknowledged: null }] };
+    expect(await runSheet(reply(409, { error: "acknowledge_required", message: ask.warnings[0]!.text, ...ask }), plan)).toEqual({ done: false, notice: "", msg: "", warnings: ask.warnings });
     expect(await runSheet(async () => Promise.reject(new TypeError("offline")), plan)).toMatchObject({ done: false, msg: expect.stringContaining("connection dropped") });
     expect(await moveDelivery(reply(200, { delivery: {} }), id(80), "approve")).toMatchObject({ done: true });
     expect(sent.at(-1)!.url).toBe(`/api/deliveries/${id(80)}/approve`);

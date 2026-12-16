@@ -114,16 +114,12 @@ describe.skipIf(!hasDatabase)("A48a: receivables by job", () => {
     }
   });
 
-  it("leaves the company sum out while the revenue switch is off, and gives it once the Owner turns it on", async () => {
-    const off = (await byJob()).body;
-    expect(off).not.toHaveProperty("outstandingTotal");
-    expect(JSON.stringify(off)).not.toMatch(/outstandingTotal/);
-    const on = await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "owner_admin", on: true, confirmed: true });
-    expect(on.status).toBe(200);
-    const after = (await byJob()).body;
-    expect(after.outstandingTotal).toEqual({ known: true, cents: "350000" }); // 500 + 3,000 by hand
+  it("gives the Owner the company sum with no switch (Carson, 2026-12-16), and leaves it out for a role whose switch is off", async () => {
+    const own = (await byJob()).body;
+    expect(own.outstandingTotal).toEqual({ known: true, cents: "350000" }); // 500 + 3,000 by hand
+    // Turning the Owner's row off stores nothing: it stays on.
     expect((await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "owner_admin", on: false })).status).toBe(200);
-    expect(await byJob().then((r) => r.body)).not.toHaveProperty("outstandingTotal");
+    expect((await byJob()).body.outstandingTotal).toEqual({ known: true, cents: "350000" });
   });
 
   it("counts unpaid invoices by age: the two unpaid ones (FX10 progress, FX09 progress), counts only", async () => {

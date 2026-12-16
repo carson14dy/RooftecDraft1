@@ -723,9 +723,9 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
   });
 
   describe("A16a: Show revenue totals, every switch at its default (off)", () => {
-    it("holds no company total in any answer of any route for any role, the Owner and Crew included: a route that answers one without the switch check fails here", async () => {
-      expect((await w.request(w.ownerA, "GET", "/api/company/revenue-switch")).body.switches.every((x: { on: boolean }) => !x.on)).toBe(true);
-      for (const m of [w.ownerA, allen, gabe, jaran, w.crewA]) {
+    it("holds no company total in any answer of any route for any role, Crew included; the Owner is not swept, his totals are always on (Carson, 2026-12-16): a route that answers one without the switch check fails here", async () => {
+      expect((await w.request(w.ownerA, "GET", "/api/company/revenue-switch")).body.switches.every((x: { role: string; on: boolean }) => x.role === "owner_admin" || !x.on)).toBe(true);
+      for (const m of [allen, gabe, jaran, w.crewA]) {
         const { answers, unreached } = await sweep(m, gabes.projectId);
         expect(unreached, m.email).toEqual([]);
         const found = entries(answers.map((a) => a.body)).filter((e) => COMPANY_TOTAL_KEY.test(e.key) && typeof e.value !== "boolean"); // /api/me's flag is a yes or no, not a total

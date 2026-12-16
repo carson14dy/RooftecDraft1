@@ -96,7 +96,7 @@ describe.skipIf(!hasDatabase)("T14 documents API: money documents and work days"
 
     const over = await credit(id, "2600.00", "Goodwill adjustment");
     expect(over.status).toBe(409);
-    expect(over.body.error).toBe("exceeds_due");
+    expect(over.body.error).toBe("exceeds_due"); // still a stop: credits past the installments invoiced cannot be shown by the ledger
 
     const dep = await pay(w, e.agreementId, settled("3000.00", "deposit", day));
     expect(dep.status, JSON.stringify(dep.body)).toBe(201);
@@ -112,18 +112,19 @@ describe.skipIf(!hasDatabase)("T14 documents API: money documents and work days"
     expect(again.body.replayed).toBe(true);
   });
 
-  it("4. S49 cleared: invoice and settled payment answer required_fields; restored, the invoice succeeds", async () => {
+  it("4. S49 cleared: invoice and settled payment warn (payment_document.required_fields); restored, the invoice succeeds", async () => {
     const e = await scheduled(w, "10000.00", { deposit: "3000.00", progress: "3000.00", final: "4000.00" });
     const day = await today(w);
     await setS49(w, w.ownerA, { legalName: null });
     try {
       const inv = await invoice(w, e.agreementId, "deposit");
       expect(inv.status, JSON.stringify(inv.body)).toBe(409);
-      expect(inv.body.error).toBe("required_fields");
-      expect(inv.body.missing.join(" ")).toContain("legal name");
+      // Gates 2 (Carson, 2026-12-16): missing document fields warn; the paper prints "not set" once acknowledged (gates2-payments.test.ts).
+      expect(inv.body.error).toBe("acknowledge_required");
+      expect(inv.body.warnings[0]).toMatchObject({ key: "payment_document.required_fields", values: { missing: ["legal name"] } });
       const p = await pay(w, e.agreementId, settled("3000.00", "deposit", day));
       expect(p.status, JSON.stringify(p.body)).toBe(409);
-      expect(p.body.error).toBe("required_fields");
+      expect(p.body.error).toBe("acknowledge_required");
     } finally {
       await setS49(w);
     }
@@ -181,7 +182,7 @@ describe.skipIf(!hasDatabase)("T14 documents API: money documents and work days"
 
     const more = await pay(w, e.agreementId, settled("100.00", "progress", day));
     expect(more.status, JSON.stringify(more.body)).toBe(409);
-    expect(more.body.error).toBe("not_executed");
+    expect([more.body.error, more.body.warnings.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["payment.record_not_executed"]]); // gates 2: warns
 
     const refund = await pay(w, e.agreementId, { kind: "refund", amount: "3000.00", relatesTo: dep.body.payment.id, payerType: "homeowner", occurredOn: day });
     expect(refund.status, JSON.stringify(refund.body)).toBe(201);

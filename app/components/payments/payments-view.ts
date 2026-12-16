@@ -30,7 +30,7 @@ export type ScheduleView =
       number: number;
       supersedesId: string | null;
       contract: string;
-      capCheck: "passed" | "no_cap" | "not_checked_mny7_unset";
+      capCheck: "passed" | "no_cap" | "not_checked_mny7_unset" | "over_cap_acknowledged";
       depositRule: unknown;
       settingsVersion: string;
       createdAt: string;
@@ -166,8 +166,9 @@ export const PAYER_TEXT: Record<PayerType, string> = {
   mortgagee: "Mortgage company",
 };
 export const INSTALLMENT_TEXT: Record<InstallmentKind, string> = { deposit: "Deposit", progress: "Progress", final: "Final" };
-export const CAP_CHECK_TEXT: Record<"passed" | "no_cap" | "not_checked_mny7_unset", string> = {
+export const CAP_CHECK_TEXT: Record<"passed" | "no_cap" | "not_checked_mny7_unset" | "over_cap_acknowledged", string> = {
   passed: "Deposit cap checked",
+  over_cap_acknowledged: "Deposit is over the cap (acknowledged)",
   no_cap: "No deposit cap applies",
   not_checked_mny7_unset: "Deposit cap not checked (MNY-7 not set)",
 };

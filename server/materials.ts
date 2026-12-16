@@ -50,6 +50,7 @@ import { getProjectRef } from "./measurements";
 import { notify, recipientsOf } from "./notifications";
 import { pickListFromLines, renderPickListPdf } from "./pick-list";
 import { sha256Hex } from "./quote-pdf";
+import { SAMPLE_PRICES_NOTE, orderIsSample } from "./sample-prices";
 import { idempotency, lockedVersion } from "./quotes";
 import { keySubjectId, requireAcknowledged, type Warning as AckWarning } from "./warnings";
 
@@ -1549,7 +1550,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
 
   const pickListOf = (req: Request, c: pg.PoolClient) => pickListOfOrder(c, idParam(req));
 
-  api.get("/material-orders/:id/pick-list.pdf", bytesRoute("material.read", async (req, c) => ({ bytes: renderPickListPdf(await pickListOf(req, c)), type: "application/pdf", name: "pick-list.pdf" })));
+  api.get("/material-orders/:id/pick-list.pdf", bytesRoute("material.read", async (req, c) => ({ bytes: renderPickListPdf(await pickListOf(req, c), (await orderIsSample(c, idParam(req))) ? SAMPLE_PRICES_NOTE : undefined), type: "application/pdf", name: "pick-list.pdf" })));
   api.get("/material-orders/:id/pick-list.csv", bytesRoute("material.read", async (req, c) => ({
     bytes: Buffer.from(pickListCsv(await pickListOf(req, c)), "utf8"),
     type: "text/csv; charset=utf-8",

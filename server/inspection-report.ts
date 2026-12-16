@@ -33,4 +33,4 @@ export function inspectionReportLines(i: InspectionReportInput): PdfLine[] {
   return lines;
 }
 
-export const renderInspectionReportPdf = (i: InspectionReportInput): Uint8Array => textPdf("Inspection Report", inspectionReportLines(i));
+export const renderInspectionReportPdf = (i: InspectionReportInput, sampleNote?: string): Uint8Array => textPdf("Inspection Report", inspectionReportLines(i), sampleNote === undefined ? {} : { sampleNote });

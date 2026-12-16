@@ -23,6 +23,7 @@ export const SJ = {
   lotsTitle: "The twelve homes",
   stepsTitle: "What was done",
   legacyJob: "Remove the old sample job first, then Add.",
+  resume: "A home held for the company's legal details or the labor warranty years picks up on the next Add, once you have set them in Settings.",
   needsMissoula: "Add the Missoula area first (Settings, Areas).",
   signedOut: "You are signed out. Sign in again.",
   denied: "Only the Owner or an Admin can add or remove the sample job.",
@@ -73,6 +74,26 @@ const STEP_NAMES: Record<string, string> = {
   signed: "Signed",
   in_production: "In production",
   completed: "Completed",
+  photos_before: "The before photos (the old roof)",
+  photos_during: "The during photos (the tear-off)",
+  photos_after: "The after photos (the new roof)",
+  hand_over: "The agreement handed over in person",
+  signature: "The practice signature",
+  oral_notice: "The oral notice",
+  execute: "The agreement executed",
+  deposit_payment: "The deposit payment",
+  deposit_receipt: "The deposit receipt",
+  work_order: "The work order",
+  material_purchase: "The material purchase",
+  permit_final: "The permit's final inspection",
+  closeout_checks: "The six closeout checks",
+  physical_completion: "Physical completion",
+  completion_certificate: "The completion certificate",
+  warranty_record: "The warranty record",
+  warranty_document: "The warranty document",
+  paperwork: "Paperwork completion",
+  installments_paid: "The remaining installments paid",
+  closed: "The job closed",
 };
 
 /** The stage each home shows, in words. */
@@ -87,10 +108,10 @@ export const STAGE_WORDS: Record<string, string> = {
   inspected: "Inspected with storm damage",
   main_job: "The main job: a full replacement",
   quoted: "Quoted",
-  signed: "Signed (practice signing not built yet)",
-  in_production: "In production (practice signing not built yet)",
+  signed: "Signed, with a deposit",
+  in_production: "In production, mid tear-off",
   come_back: "Come back later",
-  completed: "Completed (practice signing not built yet)",
+  completed: "Closed out, with its warranty",
 };
 
 const RESULT_WORDS: Record<string, string> = {
@@ -109,7 +130,15 @@ const REASON_WORDS: Record<string, string> = {
   no_route_adds_a_second_contact: "the app has no way yet to add a second contact",
   rule_set_unknown: "Montana's rules are not set yet, so the agreement warns instead of stopping",
   agreement_not_executed: "it needs an executed agreement",
-  practice_signature_pending: "the agreement is drafted, but a sample job cannot be signed until practice signing is built",
+  required_fields: "the company's legal name, address and phone are not set, and the sample never enters them. Set them in Settings; this home picks up on the next Add",
+  labor_years_not_set: "the company's labor warranty years are not set, and the sample never enters them. Set them in Settings; this home picks up on the next Add",
+  order_hold: "the order hold is on (the cancellation window is open and Montana's mail days are not set), so nothing is bought; that hold stays",
+  contract_total_unknown: "the contract total is not known yet",
+  payment_schedule_not_set: "the payment schedule is not set yet",
+  no_receipt: "no receipt was made for the deposit",
+  no_material_order: "there is no material order to buy from yet",
+  no_phase_photos: "the build has no photos for this step",
+  no_phase_manifest: "the build has no photo list for this home",
   nothing_leaves_the_app: "nothing for a sample job leaves the app",
   no_peddler_licence_on_file: "no peddler licence is on file for you, and the sample never enters one",
   no_owner_connection: "the server has no owner connection for this step",
@@ -163,4 +192,9 @@ export function sampleFailure(status: number, code?: string, message?: unknown):
 export function sampleView(body: any): SampleView | null {
   if (typeof body?.present !== "boolean") return null;
   return { present: body.present, projectId: typeof body.projectId === "string" ? body.projectId : null, jobNumber: typeof body.jobNumber === "number" ? body.jobNumber : null };
+}
+
+/** The one sentence about resuming, shown when a home is held by a hold the Owner can lift (the company's legal details or the labor warranty years). */
+export function resumeNote(lots: SampleLot[]): string {
+  return lots.some((l) => l.steps.some((s) => s.reason === "required_fields" || s.reason === "labor_years_not_set")) ? SJ.resume : "";
 }

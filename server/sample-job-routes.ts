@@ -7,7 +7,7 @@ import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize } from "./authorize";
 import type { BlobStore } from "./blob";
 import { type Handler, headersOf } from "./http";
-import { addSampleJob, LEGACY_MARKER_TITLE, MARKER_TITLE, purgeSampleJob, withRequester } from "./sample-job";
+import { addSampleJob, MARKER_TITLE, OLDER_MARKER_TITLES, purgeSampleJob, withRequester } from "./sample-job";
 import { CITY, LOT_COUNT, lotAddress, lotAddressLine, MAIN_LOT } from "./sample-culdesac-layout";
 
 /**
@@ -47,14 +47,14 @@ export function registerSampleJobRoutes(
       || (await c.query<{ n: number }>("select count(*)::int as n from storm_report where sample and sample_company_id = app_company_id()")).rows[0]!.n > 0;
     // An older sample job (sample 1 and 2's first form: the one main job at 409 Woodford St) is a sample project on no Sample Court address. The new Add does not
     // recognise it, so it would make a second main job beside it; Add refuses until it is removed.
-    // A sample job of the first Sample Court Add (PR 305) is a sample project that holds the unversioned closing note: positive evidence, since a lot with no closing
-    // note is only one Add has not finished (it is resumed, not refused).
+    // A sample job of an older Sample Court Add (the unversioned one of PR 305, or version 2) is a sample project that holds that version's closing note: positive
+    // evidence, since a lot with no closing note is only one Add has not finished (it is resumed, not refused).
     const legacy = (await c.query<{ n: number }>(
       `select count(*)::int as n from project p join property pr on pr.id = p.property_id
         where p.sample and p.company_id = app_company_id()
           and (not (pr.normalized_address = any($1) and coalesce(pr.normalized_unit, '') = '')
-               or exists (select 1 from tool_note n where n.project_id = p.id and n.title = $2))`,
-      [addresses, LEGACY_MARKER_TITLE],
+               or exists (select 1 from tool_note n where n.project_id = p.id and n.title = any($2::text[])))`,
+      [addresses, OLDER_MARKER_TITLES],
     )).rows[0]!.n > 0;
     const lots = addresses.map((addr, i) => {
       const mine = rows.filter((r) => r.addr === addr && r.sample && r.id !== null);

@@ -81,27 +81,75 @@ def rig_house(L, geometry, FT):
     return house, centre
 
 
-def pick(cams):
-    """Eight shots from the rigs: the ground photo most nearly square to each side, two on-roof photos on different
-    facets, the 25 m orbit photo most nearly in front, and the nadir photo nearest the house centre."""
+def pick(cams, clear=lambda c: True, note=print):
+    """Eight shots from the rigs, each the best candidate with a clear view of its own home (``clear``): the ground photo
+    most nearly square to each side, two on-roof photos on different facets, the 25 m orbit photo most nearly in front,
+    and the nadir photo nearest the house centre. The rigs place cameras around a lone house; in a street a candidate can
+    stand behind a tree or inside a neighbour's garage, so blocked candidates are passed over."""
     ground = [c for c in cams if c["rig"] == "ground"]
     roof = [c for c in cams if c["rig"] == "roof"]
     drone = [c for c in cams if c["rig"] == "drone"]
+
+    def first_clear(ranked, what):
+        for c in ranked:
+            if clear(c):
+                return c
+        note(f"{what}: no candidate has a clear view; keeping the best-placed one")
+        return ranked[0]
 
     def side(dx, dy):
         def score(c):
             x, y = c["pose"]["center"][0], c["pose"]["center"][1]
             return (x * dx + y * dy) / max(math.hypot(x, y), 1e-6)
-        return max(ground, key=score)
+        ranked = sorted(ground, key=score, reverse=True)
+        near = [c for c in ranked if score(c) >= 0.5] or ranked[:1]  # within about 60 degrees of square to that side
+        return first_clear(near, f"side ({dx}, {dy})")
     out = {"front": side(0, -1), "back": side(0, 1), "left": side(-1, 0), "right": side(1, 0)}
-    first = roof[0]
-    second = next((c for c in roof[1:] if c.get("facet") != first.get("facet")), roof[-1])
-    out["roof-1"], out["roof-2"] = first, second
+    first = first_clear(roof, "roof-1")
+    out["roof-1"] = first
+    out["roof-2"] = first_clear([c for c in roof if c.get("facet") != first.get("facet")] or roof, "roof-2")
     orbit = [c for c in drone if c.get("shot") == "orbit0"]
-    out["drone-oblique"] = max(orbit, key=lambda c: -c["pose"]["center"][1] / max(math.hypot(*c["pose"]["center"][:2]), 1e-6))
+    out["drone-oblique"] = first_clear(sorted(orbit, key=lambda c: c["pose"]["center"][1] / max(math.hypot(*c["pose"]["center"][:2]), 1e-6)),
+                                       "drone-oblique")
     nadir = [c for c in drone if c.get("shot") == "nadir"]
-    out["drone-nadir"] = min(nadir, key=lambda c: math.hypot(*c["pose"]["center"][:2]))
+    out["drone-nadir"] = first_clear(sorted(nadir, key=lambda c: math.hypot(*c["pose"]["center"][:2])), "drone-nadir")
     return out
+
+
+def make_clear(L, M, height):
+    """A test of whether a rig camera (home frame) sees its own home. Rays from the camera to its look-at point and to the
+    house centre at mid-wall height must first hit one of this lot's own objects. For a ground photo, a fan of rays across
+    the frame (five across, two heights) must not meet anything else nearer than 80 % of the way to the house: that rules
+    out a tree trunk, a fence, a car or a neighbour's wall standing in front of the home."""
+    own = {o.name for o in L["coll"].all_objects}
+    scene = bpy.context.scene
+
+    def first(dg, origin, direction, dist):
+        hit, _loc, _n, _i, obj, _m = scene.ray_cast(dg, origin, direction.normalized(), distance=dist)
+        return obj if hit else None, (_loc - origin).length if hit else None
+
+    def clear(cam):
+        dg = bpy.context.evaluated_depsgraph_get()
+        c = M @ Vector(cam["pose"]["center"])
+        look = M @ Vector(cam["look_at"])
+        centre = M @ Vector((0.0, 0.0, height))
+        # The look-at ray runs on to whatever it meets first (a nadir's look-at point hangs in the air below the drone).
+        for target, dist in ((look, 500.0), (centre, (centre - c).length + 2.0)):
+            obj, _ = first(dg, c, target - c, dist)
+            if obj is None or obj.name not in own:
+                return False
+        if cam["rig"] == "ground":
+            near = 0.8 * (centre - c).length
+            fwd = (look - c).normalized()
+            half_h = math.radians(cam["intrinsics"]["hfov_deg"]) / 2
+            for k in (-0.7, -0.35, 0.0, 0.35, 0.7):
+                for pitch in (-0.12, 0.12):
+                    d = (Matrix.Rotation(k * half_h, 3, "Z") @ fwd) + Vector((0, 0, pitch))
+                    obj, at = first(dg, c, d, near)
+                    if obj is not None and obj.name not in own:
+                        return False
+        return True
+    return clear
 
 
 def to_street(cam, M, rigs):
@@ -137,6 +185,9 @@ def main(argv=None):
     ap.add_argument("--lots", default="", help="comma-separated lot numbers (default: all twelve)")
     ap.add_argument("--status", default=None, help="append one progress line per image here")
     ap.add_argument("--jpeg-quality", type=int, default=92)
+    ap.add_argument("--render-long-side", type=int, default=None,
+                    help="render at this long side while the rigs still choose poses at --long-side (intrinsics scaled to match)")
+    ap.add_argument("--shots", default="", help="render only these rig photos (lot-NN/shot, comma-separated) and no views")
     a = ap.parse_args(argv if argv is not None else (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]))
     out = os.path.abspath(a.out)
     t0 = time.time()
@@ -169,8 +220,16 @@ def main(argv=None):
         house, centre = rig_house(L, geometry, bh.FT)
         doc = rigs.make_cameras(house, a.long_side, n_ground=16, n_roof=12, rigs=("ground", "roof", "drone"))
         M = L["empty"].matrix_world @ Matrix.Translation(centre)
-        for shot, cam in pick(doc["cameras"]).items():
+        clear = make_clear(L, M, house["heights"]["plate_m"] * 0.6)
+        for shot, cam in pick(doc["cameras"], clear, note=lambda m, n=n: status(f"lot {n} {m}")).items():
             c = to_street(cam, M, rigs)
+            if a.render_long_side:
+                intr = dict(c["intrinsics"])
+                k = a.render_long_side / max(intr["width"], intr["height"])
+                w, h = round(intr["width"] * k), round(intr["height"] * k)
+                sx, sy = w / intr["width"], h / intr["height"]
+                intr.update(width=w, height=h, fx=intr["fx"] * sx, fy=intr["fy"] * sy, cx=intr["cx"] * sx, cy=intr["cy"] * sy)
+                c["intrinsics"] = intr
             c["image"] = f"lot-{n:02d}/photos/{shot}.png"
             todo.append(c)
             stage, group = stage_and_group(shot, cam)
@@ -180,6 +239,10 @@ def main(argv=None):
                          "pose": {k: c["pose"][k] for k in ("center", "R", "t", "qvec")}})
     overviews = cd.overview_views(out, lots, scale=a.long_side / 1600.0, ext="png")
     overviews = {k: v for k, v in overviews.items() if not k.startswith("lot-") or int(k[4:]) in want}
+    if a.shots:
+        only = {x.strip() for x in a.shots.split(",") if x.strip()}
+        todo = [c for c in todo if c["image"][:-4].replace("/photos/", "/") in only]
+        overviews = {}
     total = len(todo) + len(overviews)
     status(f"images to render: {total} ({len(overviews)} views, {len(todo)} rig photos)")
 

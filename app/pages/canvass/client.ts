@@ -109,9 +109,9 @@ export async function fetchCanvassDots(box: { west: number; south: number; east:
 
 // ---- writes (a failed write throws the ApiError; the page words it with refusalWords)
 /** POST /api/canvass/buildings/:id/events: a door result, with the reason for Do not knock only. A new key for each intent (invariant 4). */
-export async function postResult(buildingId: string, status: CanvassStatus, dnkReason?: DnkReason): Promise<void> {
+export async function postResult(buildingId: string, status: CanvassStatus, dnkReason?: DnkReason, acknowledge?: readonly string[]): Promise<void> {
   await api("POST", `/api/canvass/buildings/${encodeURIComponent(buildingId)}/events`, {
-    idempotencyKey: newKey(), kind: "status", status, ...(status === "do_not_knock" && dnkReason ? { dnkReason } : {}),
+    idempotencyKey: newKey(), kind: "status", status, ...(status === "do_not_knock" && dnkReason ? { dnkReason } : {}), ...(acknowledge?.length ? { acknowledge: [...acknowledge] } : {}),
   });
 }
 export async function postNote(buildingId: string, note: string): Promise<void> {
@@ -324,7 +324,7 @@ export function useCanvassData(sel: CanvassSelectionIn): {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areaId]);
   const writes: CanvassWrites = {
-    recordResult: (id, status, reason) => afterAction(() => postResult(id, status, reason), reload),
+    recordResult: (id, status, reason, acknowledge) => afterAction(() => postResult(id, status, reason, acknowledge), reload),
     addNote: (id, note) => afterAction(() => postNote(id, note), reload),
     assignOne: (id, to) => afterAction(() => postAssignOne(id, to), reload),
     assignSelection: (ids, to) => afterAction(() => postAssignSelection(ids, to), reload),

@@ -30,6 +30,7 @@ import { isUuid } from "../db";
 import { type Handler, idParam } from "../http";
 import { sha256Hex } from "../quote-pdf";
 import { idempotency, printable } from "../quotes";
+import { acknowledgedOn, requireAcknowledged } from "../warnings";
 import { registerPhoneRoutes } from "./phone";
 import { isCalendarDay, registerWalkListRoutes } from "./walk-list";
 
@@ -156,6 +157,8 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string, hideDnk = f
       observedAt: e.observed_at ? new Date(e.observed_at).toISOString() : null,
     })),
     directions: directionsLinks(b.rows[0].lat, b.rows[0].lng),
+    // Legal 1 part 3: the warnings people acknowledged on this building (a door-knock with no peddler licence on file), with who and when.
+    warnings: await acknowledgedOn(c, { table: "building_index", id: buildingId }, "legal.canvass."),
   };
 }
 
@@ -349,7 +352,13 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
         [buildingId],
       );
       const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile, dnkReason);
-      if (!check.ok) throw new HttpError(409, check.code, check.message);
+      if (!check.ok && check.code !== "peddler_licence_required") throw new HttpError(409, check.code, check.message);
+      // Carson, 2026-12-16 (legal 1, part 3): no peddler licence on file warns and the door-knock outcome is recorded on Acknowledge. Do not knock
+      // (permanent, and its reason) is the homeowner's own request and stays refused.
+      if (!check.ok) {
+        await requireAcknowledged(c, { table: "building_index", id: buildingId, projectId: null },
+          [{ key: "legal.canvass.peddler_licence", text: check.message, values: { licenceOnFile: false, status } }], b);
+      }
     }
     await c.query(
       `insert into canvass_event (company_id, building_id, kind, status, dnk_reason, note, assigned_to, idempotency_key, request_sha256, actor, observed_at)

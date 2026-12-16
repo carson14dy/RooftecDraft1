@@ -85,14 +85,23 @@ async function onCanvass(
   }
 }
 
-test("a door result waits for the peddler licence; then the status, a note and Directions follow in the drawer", async ({ playwright, baseURL }) => {
+test("a door result with no peddler licence warns and goes ahead on Acknowledge; then the status, a note and Directions follow in the drawer", async ({ playwright, baseURL }) => {
   await onCanvass({ playwright, baseURL }, 1, { width: 1440, height: 900 }, "owner", async (page) => {
     await page.goto(`/canvass#building=${knockHouse}`);
     const drawer = page.locator("#kit-p101");
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("group", { name: "Door result" })).toBeVisible();
     await expect(drawer).toContainText("A door result needs your peddler license on file.");
-    await expect(drawer.getByRole("button", { name: "Interested", exact: true })).toBeDisabled();
+    // Legal 1 part 3: the tile is on; the press shows the warning with Acknowledge, and Acknowledge records the result.
+    await expect(drawer.getByRole("button", { name: "Interested", exact: true })).toBeEnabled();
+    await drawer.getByRole("button", { name: "Interested", exact: true }).click();
+    const ask = page.locator("[data-canvass-acknowledge]");
+    await expect(ask).toContainText("peddler licence on file");
+    await ask.getByRole("button", { name: "Acknowledge", exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    await page.reload();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("list").last()).toContainText("Interested");
     // The Owner/Admin records their own licence (W6) under Canvass.
     const me = await (await page.request.get("/api/me")).json();
     const members = (await (await page.request.get("/api/members")).json()) as Array<{ id: string; user_id: string }>;

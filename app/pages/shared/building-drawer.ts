@@ -179,7 +179,7 @@ export function drawerBag(i: DrawerIn): Bag {
         const b = body.statuses.find((s) => s.id === id);
         const index = CANVASS_ORDER.indexOf(id);
         const dnk = b?.locksBuilding === true;
-        const off = i.busy || b === undefined || (current === id ? false : id === "not_visited" ? true : dnk ? false : b.needsLicence && !onFile);
+        const off = i.busy || b === undefined || (current === id ? false : id === "not_visited" ? true : false);
         return {
           id: dnk ? "kit-dnk-b" : `kit-tile-${index}`, label: b?.words ?? id, dot: `kit-dot kit-s${index}`, pressed: current === id ? "true" : "false", popup: dnk ? "dialog" : "false", off,
           go: () => { if (current === id || off) return; if (dnk) i.act.openDnk(); else i.act.record(id); },

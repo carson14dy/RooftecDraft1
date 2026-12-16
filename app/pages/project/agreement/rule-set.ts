@@ -35,6 +35,8 @@ export function warningText(w: Pick<WarningView, "key" | "text" | "values">): st
       return t("The oral notice of the right to cancel was not recorded at or before execution (S24).");
     case "legal.hold.acknowledgment_missing":
       return t("A signer's acknowledgment of the notice of cancellation is not recorded (S24).");
+    case "legal.signature.not_delivered":
+      return t("The agreement was not delivered to this signer (confirmed as sent) before the stated signing time. Acknowledge to record the signature anyway.");
     default:
       return w.text;
   }

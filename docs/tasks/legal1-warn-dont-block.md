@@ -28,7 +28,7 @@
 | S49 legal fields at prepare (`required_fields`) | `server/agreements.ts` prepare; db 013 | Kept: impossible (the notice must print them); says what to add |
 | `time_zone_mismatch` (CLK-1) | `server/agreements.ts` prepare; db 110/251 | Kept: clock work in another zone |
 | `rule_set_changed`, `rules_pack_changed` | `server/agreements.ts` execute, release, cancel | Kept: frozen agreements (void and prepare again) |
-| Signature needs the agreement delivered first (`not_delivered`; 16 CFR 429.1(a), e-records) | `server/agreements.ts:1537-1568` (`signatureCheck`); db `agreement_signature_guard` (013:902-908, patched by 310) | Next PR of this lane (the database guard needs the same acknowledge twin as the override) |
+| Signature needs the agreement delivered first (`not_delivered`; 16 CFR 429.1(a), e-records) | `server/agreements.ts:1537-1568` (`signatureCheck`); db `agreement_signature_guard` (013:902-908, patched by 310) | **Acknowledge** `legal.signature.not_delivered` (part 3, migration 343): 409 acknowledge_required for that signer and signing time, then recorded; the database guard passes on the press for that signer; the other signature codes stay refusals |
 | Execute prerequisites: `signature_missing`, `simulated_only`, `document_mismatch` | `packages/domain/src/agreement.ts:101-129` (`executeCheck`); `server/agreements.ts:1708` | Kept: impossible or record integrity (an agreement with no counting signature; simulated signatures never count, invariant 10) |
 | Signature record integrity: `not_a_signer`, `already_signed`, `late_signature`, `version_closed`, `superseded` | `packages/domain/src/agreement.ts:62-90`; `server/agreements.ts:1568` | Kept: state and integrity, not legal rules |
 | Price hold at execute and prepare: `expired`, `validity_unknown` (CLK-10) | `packages/domain/src/agreement.ts:116-118`; `server/agreements.ts:1287` | Not legal (a price rule): gates 2 and 3 lanes |
@@ -36,9 +36,9 @@
 | Oral notice recorded once; simulated signature | `server/agreements.ts:1285`, `:1470` | Kept: record integrity, not a legal stop |
 | Cancelled agreement blocks orders | `server/agreements.ts:1727`; db 013 | Kept: the customer cancelled |
 | Consent stops on sends (CG5, text and email consent, e-records) | `server/deliveries.ts`; db 014, 058; `server/review-request.ts:85` | Kept: nothing sends that did not before |
-| Peddler licence on a door-knock outcome (W6) | `server/canvass/routes.ts:351` | Next PR of this lane |
+| Peddler licence on a door-knock outcome (W6) | `server/canvass/routes.ts`; db `canvass_event_guard` (024, 152, 251) | **Acknowledge** `legal.canvass.peddler_licence` (part 3, migration 343): the outcome is recorded after the press; the building read lists the press; the phone holds the result until it is acknowledged (open) |
 | Do-not-knock reason, permanent do-not-knock | `server/canvass/routes.ts:314-341`; `packages/domain/src/canvass.ts:84` | Open for Carson (recommended: keep; the homeowner's own request) |
-| Lien days accepted once (120 days) | `server/api.ts:297-301` | Next PR of this lane |
+| Lien days accepted once (120 days) | `server/api.ts:297-301` | Kept (part 3): accepting the statute's reading once; it stops no work, and another value would not come from constants.md |
 | S49 on payment and closeout documents | `server/payment-documents.ts`, `server/payment-inbound.ts`, `server/closeout-documents.ts` | Gates 2 lane |
 
 ## Checks and defects

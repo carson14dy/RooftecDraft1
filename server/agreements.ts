@@ -1576,7 +1576,10 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       delivered: f.delivered,
       alreadySigned: f.signed,
     });
-    if (!check.ok) {
+    // Carson, 2026-12-16 (legal 1, part 3): a signature before any confirmed delivery warns and goes ahead on Acknowledge. It is the only code that does;
+    // every other code stays a refusal (record integrity: a signer of this agreement, one counting signature, this contract and notice).
+    const notDeliveredOnly = !check.ok && check.codes.every((x) => x === "not_delivered");
+    if (!check.ok && !notDeliveredOnly) {
       const messages: Record<string, string> = {
         late_signature: "This agreement is no longer open for signatures (voided, executed, or its version closed or superseded).",
         version_closed: "The quote version is closed.",
@@ -1585,11 +1588,25 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         not_delivered: "The agreement was not delivered to this signer (confirmed as sent) before the stated signing time.",
         already_signed: "This signer's signature is already recorded.",
       };
-      throw new HttpError(409, check.codes[0]!, messages[check.codes[0]!] ?? "The signature cannot be recorded.", { codes: check.codes });
+      // not_delivered is only a warning: when it comes with a refusal, the refusal is the answer.
+      const first = check.codes.find((x) => x !== "not_delivered") ?? check.codes[0]!;
+      throw new HttpError(409, first, messages[first] ?? "The signature cannot be recorded.", { codes: check.codes });
     }
     if (!f.file) throw new HttpError(404, "not_found", "That file was not returned for this agreement.");
     if (!f.in_range) throw new HttpError(400, "invalid", "signedAtStated falls between the agreement's approval and now.");
     if (!f.ack_ok) throw new HttpError(400, "invalid", "noticeAcknowledgedAt cannot be in the future.");
+    if (notDeliveredOnly) {
+      await requireAcknowledged(
+        c,
+        { table: "agreement", id, projectId: a.project_id },
+        [{
+          key: "legal.signature.not_delivered",
+          text: "The agreement was not delivered to this signer (confirmed as sent) before the stated signing time. Acknowledge to record the signature anyway.",
+          values: { projectContactId: input.projectContactId, signedAt: input.signedAtStated },
+        }],
+        req.body,
+      );
+    }
     const { rows } = await c.query<{ id: string }>(
       `insert into agreement_signature (company_id, agreement_id, version_id, project_contact_id, contract_sha256, notice_sha256, method, capability_mode,
          returned_file_id, signed_at_stated, notice_acknowledged_at, ack_returned_file_id, recorded_by, idempotency_key, request_sha256, created_xact)

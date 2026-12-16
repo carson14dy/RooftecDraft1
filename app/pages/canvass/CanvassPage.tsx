@@ -13,6 +13,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 
+import { AcknowledgeWarnings } from "../../kit/AcknowledgeWarnings";
+import { acknowledgeRequired, type ShownWarning, type WarningView, withAcknowledged } from "../../lib/acknowledge";
 import { useViewer } from "../../lib/viewer";
 import { useOffice } from "../../shell/office-context";
 import { Page, PageAfter } from "../../ui/generated/_pages/Canvass";
@@ -74,6 +76,8 @@ export function CanvassPage() {
   const [note, setNote] = useState("");
   const [noteErr, setNoteErr] = useState("");
   const [dnk, setDnk] = useState<{ chosen: DnkReason | null; err: string }>({ chosen: null, err: "" });
+  // legal1 (docs/spec/acknowledge.md): a door result with no peddler license on file is answered 409 acknowledge_required. The warning is shown with Acknowledge and the same result is sent again; nothing was written meanwhile.
+  const [ask, setAsk] = useState<{ id: string; status: CanvassStatus; reason?: DnkReason; warnings: WarningView[] } | null>(null);
   // A press while a write is out does nothing: the ref answers at once, before the state has drawn.
   const out = useRef(false);
   // The building whose sheet is open now, read by a write that finishes later (the person may have closed the sheet meanwhile).
@@ -140,7 +144,7 @@ export function CanvassPage() {
   const rowOf = (id: string | null) => (id && data.selection.status === "ok" ? data.selection.data.buildings.find((b) => b.id === id) ?? null : null);
 
   /** One write at a time. Resolves true when it was saved; a refusal is worded and shown by `fail` (the toast when none). */
-  const run = async (write: () => Promise<void>, done?: string, fail?: (text: string) => void): Promise<boolean> => {
+  const run = async (write: () => Promise<void>, done?: string, fail?: (text: string) => void, asked?: (warnings: WarningView[]) => void): Promise<boolean> => {
     if (out.current) return false;
     out.current = true;
     patch({ busy: true });
@@ -149,6 +153,8 @@ export function CanvassPage() {
       if (done) toast(done);
       return true;
     } catch (e) {
+      const warnings = asked ? acknowledgeRequired(e) : null;
+      if (warnings && asked) { asked(warnings); return false; }
       const text = refusalWords(e);
       if (fail) fail(text); else toast(text);
       return false;
@@ -176,7 +182,11 @@ export function CanvassPage() {
       openSheet(id);
     },
     closeBuilding: () => m.close(true),
-    recordResult: async (id, status, reason) => { await run(() => writes.recordResult(id, status, reason), S("Door result saved.")); },
+    recordResult: async (id, status, reason) => {
+      // The sheet closes (the page behind it is usable again) and the warning is shown with Acknowledge; the person's press sends the same result again.
+      const asked = (warnings: WarningView[]) => { m.close(true); setAsk({ id, status, ...(reason ? { reason } : {}), warnings }); };
+      if (await run(() => writes.recordResult(id, status, reason), S("Door result saved."), undefined, asked)) setAsk(null);
+    },
     addNote: async (id, text) => { if (await run(() => writes.addNote(id, text), S("Note saved."), setNoteErr)) setNote(""); },
     assignOne: async (id, to) => { await run(() => writes.assignOne(id, to), S("Assignment saved.")); },
     assignSelection: async (ids, to) => {
@@ -249,6 +259,15 @@ export function CanvassPage() {
       directions: (links) => { window.open(directionsUrl(links, navigator.userAgent), "_blank", "noopener,noreferrer"); },
     },
   });
+  const acknowledge = async (fingerprint: string) => {
+    if (!ask) return;
+    const prints = ask.warnings.filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+    if (!prints.includes(fingerprint)) return;
+    const sent = withAcknowledged({}, prints).acknowledge;
+    const saved = await run(() => writes.recordResult(ask.id, ask.status, ask.reason, sent), S("Door result saved."), undefined, (warnings) => setAsk({ ...ask, warnings }));
+    if (saved) setAsk(null);
+  };
+  const shownAsk: ShownWarning[] = ask ? ask.warnings : [];
   const backToDrawer = () => m.open("P-101", typeof document !== "undefined" ? document.activeElement : null);
   // After a Do not knock save the drawer comes back only for the building it was saved on: if the sheet was closed (or another opened) during the request, nothing reopens.
   const backToDrawerFor = (id: string) => { if (openId.current === id) backToDrawer(); };
@@ -304,6 +323,15 @@ export function CanvassPage() {
           onView={onView}
         />
       ) : null}
+      {ask && typeof document !== "undefined"
+        ? createPortal(
+            <div data-canvass-acknowledge="" style={{ position: "fixed", left: 16, right: 16, bottom: 16, zIndex: 60, background: "#fff", border: "1px solid #888", borderRadius: 8, padding: 12 }}>
+              <AcknowledgeWarnings warnings={shownAsk} onAcknowledge={(f) => void acknowledge(f)} busy={st.busy} />
+              <button type="button" className="kit-act" onClick={() => setAsk(null)}>{S("Cancel")}</button>
+            </div>,
+            document.body,
+          )
+        : null}
       {phoneSpot ? createPortal(<a className="kit-act sv-f" href="/canvass/phone" data-sh-words="">{S("Open the canvass phone")}</a>, phoneSpot) : null}
       {downSpot ? createPortal(<p className="kit-p" role="status" data-sh-words="">{S("The map could not start on this device. The building list holds the same buildings.")}</p>, downSpot) : null}
       {/* The board's popups and the sheets are drawn outside the page frame (.sv-app), as the sample frame draws them: the frame goes inert while a modal is open, and a

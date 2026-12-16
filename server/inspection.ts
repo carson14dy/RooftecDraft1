@@ -216,8 +216,8 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
   const facts = await jobFacts(c, actor, projectId);
   const amounts = mayReadJobAmounts(actor.role, facts.own, can(actor, "amounts.read"), actor.stored?.roleChanges?.amounts === "none");
   const prices = seesSupplierPrices(actor);
-  const settings = await settingsFor(c);
-  const input = (await loadPricingInputs(c, propertyId, BigInt(Date.now()))).input;
+  const settings = await settingsFor(c, projectId);
+  const input = (await loadPricingInputs(c, projectId, propertyId, BigInt(Date.now()))).input;
   // The customer's prices come from the standard settings run; only the order quantities take the job's own waste.
   const q = draftQuote(input, settings);
   const jobWaste = (await loadWaste(c, projectId)).at(-1) ?? null;
@@ -429,7 +429,7 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
       body: {
         locked,
         may: await mayView(c, actor, project.id, locked !== null),
-        measure: await measurementsView(c, project, await settingsFor(c)),
+        measure: await measurementsView(c, project, await settingsFor(c, project.id)),
         checklist: checklistView(answers, links),
         findings: f.findings,
         withdrawnFindings: f.withdrawn,

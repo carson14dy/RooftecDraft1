@@ -211,7 +211,7 @@ export function permitSite(c: PermitCtx): { bag: Bag; shp: Record<string, boolea
     pgSiteDone: !!review, pgSiteText: review ? tp("Weather {1} · site {2}{3}", review.weatherOk ? t("OK") : t("not OK"), review.siteOk ? t("OK") : t("not OK"), review.safetyNote ? ` · ${review.safetyNote}` : "") : "",
     pgSiteBy: review ? tp("Reviewed by {1}, {2}", nameOf(review.createdBy), c.dayOf(review.createdAt)) : "",
     pgSiteNone: !review, pgSiteNoneText: siteNone,
-    pgSiteRec: siteMay && !!head && head.status !== "cancelled" && typeof rd !== "string",
+    pgSiteRec: siteMay && !!head && typeof rd !== "string",
     pgSiteGo: () => { if (head) act.open("site", { entId: head.id, f: {} }); },
   };
 

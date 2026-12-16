@@ -24,6 +24,7 @@ import { type MaybeView, maybeView } from "./measurements";
 import { permitAuthorityOf } from "./public-sources";
 import { idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * Production records (T15, migration 029): the install and delivery schedule, the permit and the site review. Each is an
@@ -38,6 +39,10 @@ const STATUSES = ["tentative", "confirmed", "cancelled"] as const;
 const REASONS = ["weather", "crew", "materials", "customer"] as const;
 const PERMIT_REQUIRED = ["yes", "no", "unknown"] as const;
 const INSPECTION_RESULTS = ["scheduled", "passed", "failed"] as const;
+
+// Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): a blank reason or note that a rule asks for is warned about, and once
+// acknowledged is stored as this text where the database needs some text (the schedule reason column is a fixed list, so it stays blank).
+const NO_REASON = "No reason given (warning acknowledged).";
 
 export interface EntryRow {
   id: string;
@@ -277,12 +282,23 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
     // return of a cancelled entry names its reason; any other entry has none.
     const h = head[0];
     const changed = h !== undefined && (startsOn !== h.starts_on || endsOn !== h.ends_on || crewMemberId !== h.crew_member_id || status === "cancelled" || h.status === "cancelled");
-    if (changed && reason === null) {
-      throw new HttpError(400, "invalid", "A move of the dates or crew, a cancellation, or the return of a cancelled entry names its reason (weather, crew, materials or customer).", { field: "rescheduleReason" });
-    }
     if (!changed && reason !== null) {
       throw new HttpError(400, "invalid", "A first entry or a confirmation of the same dates and crew has no reschedule reason.", { field: "rescheduleReason" });
     }
+    const warnings: Warning[] = [];
+    if (changed && reason === null) {
+      warnings.push({
+        key: "schedule.reason_missing",
+        text: "A move of the dates or crew, a cancellation, or the return of a cancelled entry names its reason, and none is given.",
+        values: { kind, startsOn, endsOn, status },
+      });
+    }
+    // The crew member is checked when the crew changes and the entry is not a cancellation (the guard's own rule).
+    if (crewMemberId !== null && status !== "cancelled" && (h === undefined || crewMemberId !== h.crew_member_id || h.status === "cancelled")) {
+      const { rows: cm } = await c.query<{ display_name: string; active: boolean }>("select display_name, active from crew_member where id = $1", [crewMemberId]);
+      if (cm[0] && !cm[0].active) warnings.push({ key: "schedule.crew_inactive", text: `${cm[0].display_name} is inactive.`, values: { crewMemberId } });
+    }
+    await requireAcknowledged(c, { table: "project", id: projectId, projectId }, warnings, req.body);
     const { rows } = await c.query<EntryRow>(
       `insert into schedule_entry (company_id, project_id, kind, starts_on, ends_on, status, crew_member_id, supersedes_id, reschedule_reason, move_group,
                                    confirmation_note, confirmation_document_id, idempotency_key, request_sha256)
@@ -366,7 +382,7 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
     }
     const expectedCurrent = expected === null ? null : uuidField(b, "expectedCurrentPermitId");
     // The fingerprint is of what was sent, so a replay finds the same request however the record's defaults have moved since.
-    const { idempotencyKey: _sent, ...submitted } = b;
+    const { idempotencyKey: _sent, acknowledge: _ack, ...submitted } = b;
     const requestSha256 = sha256Hex(canonicalJson({ projectId, submitted }));
     await requireProject(c, projectId);
     await keyLock(c, key);
@@ -391,7 +407,14 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
     if (required === "no") {
       if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", 'Only the Owner or an Admin records "No permit needed".');
       noReason = optText(b, "noPermitReason", 500);
-      if (noReason === null) throw new HttpError(400, "invalid", '"No permit needed" needs a reason of 1 to 500 characters.', { field: "noPermitReason" });
+      if (noReason === null) {
+        // `request` is this save's own key: the project is long-lived, so without it one Acknowledge would cover every later reasonless "No permit needed".
+        // The database's twin (warning_acknowledged, subject + key) stays as it is; the route always asks first.
+        await requireAcknowledged(c, { table: "project", id: projectId, projectId }, [
+          { key: "permit.no_permit_reason_missing", text: '"No permit needed" is kept with a reason, and none is given.', values: { request: key } },
+        ], b);
+        noReason = NO_REASON;
+      }
     } else if (b.noPermitReason !== undefined && b.noPermitReason !== null) {
       throw new HttpError(400, "invalid", "A reason is recorded only with \"No permit needed\".");
     }
@@ -463,11 +486,13 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
       `select e.id, e.status from schedule_entry e where e.project_id = $1 and e.kind = 'install' and ${ENTRY_HEAD}`,
       [projectId],
     );
-    if (head[0]?.id === entryId && head[0].status === "cancelled") {
-      throw new HttpError(409, "schedule_cancelled", "A site review is not recorded for a cancelled install entry; schedule the install again first.", { headEntryId: entryId });
-    }
     if ((head[0]?.id ?? null) !== entryId) {
       throw new HttpError(409, "schedule_moved", "A site review is of the current install entry, and the schedule has moved; reload and try again.", { headEntryId: head[0]?.id ?? null });
+    }
+    if (head[0]!.status === "cancelled") {
+      await requireAcknowledged(c, { table: "project", id: projectId, projectId }, [
+        { key: "site_review.cancelled_entry", text: "A site review is of an install entry that is not cancelled, and this install entry is cancelled.", values: { scheduleEntryId: entryId } },
+      ], b);
     }
     const { rows } = await c.query<ReviewRow>(
       `insert into site_review (company_id, project_id, schedule_entry_id, weather_ok, site_ok, safety_note, idempotency_key, request_sha256)

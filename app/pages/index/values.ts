@@ -14,6 +14,7 @@ import { money } from "../../components/measurements/view";
 import type { Bag } from "../../ui/runtime";
 import { kitLive } from "../../shell/kit-text";
 import { reasonView } from "../../kit/ReasonDialog";
+import type { ShownWarning } from "../../lib/acknowledge";
 import { SampleLabel } from "../../kit/SampleLabel";
 import { dateLine } from "../dashboard/bag";
 import { mayRetire } from "../pipeline/moves";
@@ -156,6 +157,9 @@ export interface ReasonUi {
   busy: boolean;
   /** Restore of a retired job reads the job's own revision when the dialog opens; null until it arrives. */
   ready: boolean;
+  /** Delete of an open job: the server's warning (409 acknowledge_required), and the fingerprints pressed so far. */
+  warnings?: ShownWarning[] | null;
+  acked?: string[];
 }
 
 /** The ids the page acts on, from the rows' own `projectId` (server/index-lists.ts): job number to id, for the tabs named. A row without one adds nothing. */

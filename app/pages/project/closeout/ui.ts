@@ -1,5 +1,6 @@
 // What the person has chosen on the Closeout page and what its controls do (A37 screen). React state lives in Closeout.tsx; the bag (./bag.ts) reads it.
-// Nothing here is a value from the server.
+// Nothing here is a value from the server, except the warnings the server asked to have acknowledged (Gates 3).
+import type { WarningView } from "../../../lib/acknowledge";
 
 /**
  * The sheet drawn over the page: Mark done (PG-MD, "md"), the walkthrough (PG-WALK, "walk"), Record completion (PG-91, "rec"), a closeout document (PG-92, "doc"),
@@ -31,8 +32,11 @@ export interface UiState {
   regWhat: RegWhat;
   /** The punch item (its id) P-90 resolves. */
   punchId: string;
+  /** The server's warnings for the open sheet's save (409 acknowledge_required: nothing was written), and the fingerprints the person has acknowledged. */
+  warnings: WarningView[];
+  ack: string[];
 }
-export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, which: "physical", line: "", lineName: "", doc: "certificate", rep: false, regWhat: "colour", punchId: "" };
+export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, which: "physical", line: "", lineName: "", doc: "certificate", rep: false, regWhat: "colour", punchId: "", warnings: [], ack: [] };
 
 /** What the page's controls do (Closeout.tsx wires them; the tests pass no-ops). */
 export interface Actions {
@@ -44,6 +48,8 @@ export interface Actions {
   field: (k: string, v: string) => void;
   /** The open sheet's Save: the page sends the request the sheet is for. */
   save: () => void;
+  /** The Acknowledge of a warning the server asked for: the same save again with the fingerprint (app/lib/acknowledge.ts withAcknowledged). */
+  acknowledge: (fingerprint: string) => void;
   /** Say a fixed notice (a toast); it writes nothing. */
   notice: (text: string) => void;
   /** The stale-edit banner's Reload (never drawn live: the banner is off). */
@@ -52,4 +58,4 @@ export interface Actions {
   send: (doc: "certificate" | "warranty", channel: "email" | "text") => void;
 }
 const noop = () => {};
-export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, save: noop, notice: noop, reload: noop, send: noop };
+export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, save: noop, acknowledge: noop, notice: noop, reload: noop, send: noop };

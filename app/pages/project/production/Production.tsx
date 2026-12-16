@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
+import { AcknowledgeWarnings, acknowledgeWords } from "../../../kit/AcknowledgeWarnings";
 import { syncModal, trapTab } from "../../../kit/Sheet";
 import { newKey } from "../../../lib/api";
 import { type MemberRole, useViewer } from "../../../lib/viewer";
@@ -138,6 +139,7 @@ export function Production({ office, toast, jobId, role, timeZone }: { office: B
     },
     [reload, say],
   );
+  const saveRef = useRef<() => void>(() => {});
   const act: Actions = useMemo(
     () => ({
       go: (href) => navigate(href),
@@ -156,9 +158,18 @@ export function Production({ office, toast, jobId, role, timeZone }: { office: B
       },
       field: (k, v) => {
         key.current = newKey();
-        setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "" }));
+        setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "", warnings: [], ack: [] }));
       },
       warn: (k, text) => setUi((u) => ({ ...u, err: { ...u.err, [k]: text }, msg: "" })),
+      // Gates 3: Acknowledge sends the same request again (same key, same fields) with the fingerprint (docs/spec/acknowledge.md).
+      acknowledge: (fingerprint) => {
+        const cur = uiRef.current;
+        if (!cur.sheet || busy.current) return;
+        const next = { ...cur, ack: [...new Set([...cur.ack, fingerprint])], warnings: [] };
+        uiRef.current = next;
+        setUi(next);
+        saveRef.current();
+      },
       save: () => {
         const cur = uiRef.current;
         if (!cur.sheet || !today) return;
@@ -166,8 +177,8 @@ export function Production({ office, toast, jobId, role, timeZone }: { office: B
         if (busy.current) return;
         // The sheet this press was made on: an answer that comes back after it was closed or replaced must not touch the one open now.
         const sent = sheetId.current;
-        setUi((u) => ({ ...u, busy: true, msg: "" }));
-        void press({ what: WHAT[cur.sheet]?.() ?? "", online: onlineRef.current, busy, run: () => (cur.sheet === "permit" ? runPermitSave : cur.sheet === "site" ? runSiteSave : cur.sheet === "hc" ? runHcSave : cur.sheet in AP_FOCUS ? runApplySave : cur.sheet in CO_FOCUS ? runCoSave : runSave)({ jobId, ui: cur, data: dataRef.current, today, key: key.current, role, me }) }).then((o) => settle(o, sent));
+        setUi((u) => ({ ...u, busy: true, msg: "", warnings: [] }));
+        void press({ what: WHAT[cur.sheet]?.() ?? "", online: onlineRef.current, busy, run: () => (cur.sheet === "permit" ? runPermitSave : cur.sheet === "site" ? runSiteSave : cur.sheet === "hc" ? runHcSave : cur.sheet in AP_FOCUS ? runApplySave : cur.sheet in CO_FOCUS ? runCoSave : runSave)({ jobId, ui: cur, data: dataRef.current, today, key: key.current, role, me, ack: cur.ack }) }).then((o) => settle(o, sent));
       },
       withdraw: (id) => {
         void pressAct({ what: t("Withdrawing the proposal"), online: onlineRef.current, busy, run: () => runWorkDayWithdraw(id, keyFor(keys.current, "withdraw:" + id, {})), say, reload });
@@ -283,6 +294,7 @@ export function Production({ office, toast, jobId, role, timeZone }: { office: B
     }),
     [navigate, reload, say, today, jobId, role, me, settle],
   );
+  saveRef.current = act.save;
   const v = useMemo(() => productionBag({ jobId, role, timeZone, data, now, online, act, ui, me, office, tr }), [jobId, role, timeZone, data, now, online, act, ui, me, office, tr]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
@@ -316,6 +328,13 @@ export function Production({ office, toast, jobId, role, timeZone }: { office: B
               {PageAfter(v)}
               <ReturnDialog v={v} />
               <HcPhotos v={v} />
+              {ui.warnings.length ? (
+                <div className="sh-modal">
+                  <div className="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-label={acknowledgeWords(words ?? undefined, viewer.language).button} style={{ width: "440px" }}>
+                    <AcknowledgeWarnings warnings={ui.warnings.map((x) => (ui.ack.includes(x.fingerprint) ? { ...x, acknowledged: { by: "", at: "", pending: true as const } } : x))} busy={ui.busy} onAcknowledge={act.acknowledge} words={words ?? undefined} language={viewer.language} />
+                  </div>
+                </div>
+              ) : null}
               {v.kitSheetS ? (
                 <Suspense fallback={null}>
                   <KitSheets v={v} />

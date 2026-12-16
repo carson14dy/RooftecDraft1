@@ -775,6 +775,38 @@ describe.skipIf(!hasDatabase)("T15: closeout and callbacks in SQL (migration 032
       expect(await tryOwner("insert into completion_record (company_id, project_id, kind, completed_on, idempotency_key, request_sha256) values ($1, $2, 'paperwork', $3::date, $4, $5)", [w.companyA, e.projectId, first, k(), hash])).toMatch(/^23514: /);
     });
 
+    // Gates 3 (migration 369): the same refusals pass once the press is on record for the job and the key (the route records it first, in the same transaction).
+    const ack = (c: pg.PoolClient, projectId: string, key: string) =>
+      c.query(
+        `insert into warning_ack (company_id, project_id, warning_key, subject_table, subject_id, fingerprint, warning_text, warning_values, acknowledged_by)
+         values (app_company_id(), $1::uuid, $2::text, 'project', $1::uuid::text, encode(sha256(convert_to($1::uuid::text || $2::text, 'UTF8')), 'hex'), 'Synthetic warning', '{}'::jsonb, $3)`,
+        [projectId, key, w.ownerA.userId],
+      );
+    it("35h: an acknowledged stage photo or punch item passes the database too; each key lets through only its own rule", async () => {
+      const e = await executedAt(w, "10000.00");
+      // no photos at all and an open punch item: each needs its own press (the completion day rules are not acknowledged: they still refuse)
+      await punch({ project: e.projectId });
+      const attemptOn = (day: string, keys: string[]) =>
+        owner(async (c) => {
+          await c.query("savepoint s");
+          try {
+            for (const key of keys) await ack(c, e.projectId, key);
+            await c.query(PHYS, [w.companyA, e.projectId, day, null, k(), hash]);
+            await c.query("rollback to savepoint s");
+            return "no error";
+          } catch (error) {
+            await c.query("rollback to savepoint s");
+            return `${(error as { code?: string }).code}: ${(error as Error).message.slice(0, 40)}`;
+          }
+        });
+      const attempt = async (keys: string[]) => attemptOn(await dayPlus(0), keys);
+      expect(await attempt([])).toMatch(/^RT409: missing_stage_photo/);
+      expect(await attempt(["closeout.missing_stage_photo"])).toMatch(/^RT409: punch_open/);
+      expect(await attempt(["closeout.missing_stage_photo", "closeout.punch_open"])).toBe("no error");
+      // a future day is a refusal whatever is on record
+      expect(await attemptOn(await dayPlus(1), ["closeout.completed_on_future", "closeout.missing_stage_photo", "closeout.punch_open"])).toMatch(/^RT409: completed_on_future/);
+    });
+
     it("35b: a correction names the head, only moves the day earlier, needs no new photos, and the first row stays", async () => {
       const e = await physicalJob();
       await backdateExecution(w, e.agreementId, 20);

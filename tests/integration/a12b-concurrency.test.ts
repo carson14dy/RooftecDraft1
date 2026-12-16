@@ -193,7 +193,7 @@ describe.skipIf(!hasDatabase)("T15 concurrency over HTTP", () => {
     expect(await count("select count(*) as n from readiness_signoff where project_id = $1", [pid])).toBe(0);
   });
 
-  it("d. two reorders of 3 on a line whose reorderable is 4: one 201, one 409 reorder_exceeds_unfulfilled; 3 units reordered", async () => {
+  it("d. two reorders of 3 on a line whose reorderable is 4: one 201, one 409 acknowledge_required (reorder_exceeds_unfulfilled warning); 3 units reordered", async () => {
     const e = await executedAt(w, "10000.00");
     await release(e);
     const mats = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/materials`);
@@ -206,7 +206,8 @@ describe.skipIf(!hasDatabase)("T15 concurrency over HTTP", () => {
     const rs = await Promise.all([reorder(), reorder()]);
     const text = detail(rs);
     expect(rs.map((r) => r.status).sort(), text).toEqual([201, 409]);
-    expect(rs.find((r) => r.status === 409)!.body.error, text).toBe("reorder_exceeds_unfulfilled");
+    expect(rs.find((r) => r.status === 409)!.body.error, text).toBe("acknowledge_required");
+    expect(rs.find((r) => r.status === 409)!.body.warnings[0].key, text).toBe("materials.reorder_exceeds_unfulfilled");
     expect(Number((await one<{ n: string }>("select coalesce(sum(ordered_units), 0)::text as n from material_order_line where reorder_of_line_id = $1", [line.id])).n)).toBe(3);
     expect(await count("select count(*) as n from material_order where project_id = $1 and source = 'reorder'", [e.projectId])).toBe(1);
     const view = (await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/materials`)).body.orders.flatMap((o: { lines: { id: string; fulfilment: { value: { reorderable: string } } }[] }) => o.lines).find((l: { id: string }) => l.id === line.id);

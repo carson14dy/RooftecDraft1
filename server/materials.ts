@@ -51,6 +51,7 @@ import { notify, recipientsOf } from "./notifications";
 import { pickListFromLines, renderPickListPdf } from "./pick-list";
 import { sha256Hex } from "./quote-pdf";
 import { idempotency, lockedVersion } from "./quotes";
+import { requireAcknowledged, type Warning as AckWarning } from "./warnings";
 
 /**
  * Materials (T15, C.7, CG6, CG7, CG14; FX06, FX08). The execution draft order is written inside the agreement's execute
@@ -458,6 +459,50 @@ function paidSummary(l: LineRow, events: EventRow[]): { paid: unknown; pricePaid
   return { paid: money(total), pricePaidDiffers: differs };
 }
 
+/**
+ * One line's figures that never refuse. lineFulfilment refuses a count past the order (over_fulfilled, more substitutions than wrong units, more returned
+ * than delivered, reorders past the reorderable units); Gates 3 lets such a count be recorded once acknowledged (migration 366), so a reader cannot
+ * treat the refusal as "unknown". The same figures as lineFulfilment when it accepts; when it refuses, the counts as recorded, and every figure a
+ * reader subtracts ("still to come", units waiting on a decision, reorderable, fulfilled) is clamped at zero, the fulfilled units at the ordered units.
+ */
+function figuresOf(ordered: bigint, events: readonly MaterialEventInput[], reordered: bigint): Fulfilment {
+  const f = lineFulfilment(ordered, events, reordered);
+  if (f.ok) return f.fulfilment;
+  const t = sumsOf(events);
+  const zero = (n: bigint) => (n < 0n ? 0n : n);
+  // The fulfilled units are held between none and the ordered units; the units still to come follow from that figure, so the two never pass the ordered units.
+  const raw = t.delivered + t.substitutionAccepted - t.returned;
+  const fulfilled = raw < 0n ? 0n : raw > ordered ? ordered : raw;
+  return {
+    ordered,
+    delivered: t.delivered,
+    deliveredWrong: t.deliveredWrong,
+    shorted: t.shorted,
+    cancelled: t.cancelled,
+    substitutionAccepted: t.substitutionAccepted,
+    substitutionRefused: t.substitutionRefused,
+    returned: t.returned,
+    reordered,
+    fulfilled,
+    pendingSubstitution: zero(t.deliveredWrong - t.substitutionAccepted - t.substitutionRefused),
+    outstanding: zero(ordered - fulfilled - t.shorted - t.cancelled),
+    reorderable: zero(t.shorted + t.cancelled - reordered),
+  };
+}
+function sumsOf(events: readonly MaterialEventInput[]) {
+  const t = { delivered: 0n, deliveredWrong: 0n, shorted: 0n, cancelled: 0n, substitutionAccepted: 0n, substitutionRefused: 0n, returned: 0n };
+  for (const e of events) {
+    if (e.kind === "delivered") t.delivered += e.units;
+    else if (e.kind === "delivered_wrong") t.deliveredWrong += e.units;
+    else if (e.kind === "shorted") t.shorted += e.units;
+    else if (e.kind === "cancelled_by_supplier") t.cancelled += e.units;
+    else if (e.kind === "substitution_accepted") t.substitutionAccepted += e.units;
+    else if (e.kind === "substitution_refused") t.substitutionRefused += e.units;
+    else if (e.kind === "returned") t.returned += e.units;
+  }
+  return t;
+}
+
 /** The orders as a screen reads them. Prices, supplier costs and totals only with purchase.read (the Owner, an Admin, the General contractor, and a member with "Sees internal costs"); nothing of them exists without it. */
 function ordersView(actor: Actor, data: OrdersData) {
   const costs = can(actor, "purchase.read");
@@ -473,11 +518,8 @@ function ordersView(actor: Actor, data: OrdersData) {
       let figures: Fulfilment | null = null;
       if (l.ordered_n === null) fulfilment = { known: false, reason: l.quantity_unknown_reason ?? "the quantity is not known" };
       else {
-        const f = lineFulfilment(l.ordered_n, events.map((e): MaterialEventInput => ({ kind: e.kind, units: BigInt(e.units) })), reorderedOf.get(l.id) ?? 0n);
-        if (f.ok) {
-          figures = f.fulfilment;
-          fulfilment = { known: true, value: fulfilmentView(f.fulfilment) };
-        } else fulfilment = { known: false, reason: f.code };
+        figures = figuresOf(l.ordered_n, events.map((e): MaterialEventInput => ({ kind: e.kind, units: BigInt(e.units) })), reorderedOf.get(l.id) ?? 0n);
+        fulfilment = { known: true, value: fulfilmentView(figures) };
       }
       return {
         view: {
@@ -776,6 +818,8 @@ interface EventInput {
   receivedAs: ReceivedAs | null;
   paid: PaidIn;
   ref: string | null;
+  /** The request's body: its `acknowledge` list carries the warnings the person pressed Acknowledge on (docs/spec/acknowledge.md). */
+  body: unknown;
 }
 
 
@@ -793,12 +837,34 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
   /** The hash holds only the fields the request names, so a later field never changes an older request's hash. */
   const settingSha = (orderId: string, s: { supplierId: string | null; fulfilment: string | null }) =>
     sha({ kind: "material_order_setting", orderId, ...(s.supplierId !== null ? { supplierId: s.supplierId } : {}), ...(s.fulfilment !== null ? { fulfilment: s.fulfilment } : {}) });
-  async function insertSetting(c: pg.PoolClient, orderId: string, s: { supplierId: string | null; fulfilment: string | null }, key: string, requestSha256: string) {
+  /**
+   * The warnings of a supplier or pick-up or delivery choice (Gates 3; docs/spec/acknowledge.md), subject the order. Each used to refuse and now asks for
+   * an Acknowledge: a supplier that is not active, a change of a pick-up or delivery the order was made as, a change on an order that is complete
+   * (migration 367's setting guard says the last two). Only what would change is read: a value the order already has asks nothing.
+   */
+  async function settingWarnings(c: pg.PoolClient, orderId: string, s: { supplierId: string | null; fulfilment: string | null }, opts: { nothingChosen?: boolean } = {}): Promise<AckWarning[]> {
+    const out: AckWarning[] = [];
+    if (opts.nothingChosen) {
+      out.push({ key: "materials.setting_nothing_chosen", text: "No supplier and no pick-up or delivery is chosen. It is saved as it stands, undecided.", values: { fulfilment: s.fulfilment } });
+    }
+    if (s.supplierId !== null && !opts.nothingChosen) {
+      const { rows } = await c.query<{ active: boolean; name: string }>("select active, name from supplier where id = $1", [s.supplierId]);
+      if (rows[0] && !rows[0].active) out.push({ key: "materials.supplier_inactive", text: `${rows[0].name} is not an active supplier.`, values: { supplierId: s.supplierId } });
+    }
+    const o = (await c.query<{ fulfilment: string }>("select fulfilment from material_order where id = $1", [orderId])).rows[0];
+    if (o && s.fulfilment !== null && o.fulfilment !== "undecided") {
+      out.push({ key: "materials.fulfilment_decided", text: `This order was made as ${o.fulfilment === "pickup" ? "pick-up" : "delivery"}, and the choice is being changed.`, values: { was: o.fulfilment, to: s.fulfilment } });
+    }
+    const done = (await c.query<{ complete: boolean }>("select material_order_complete(app_company_id(), $1) as complete", [orderId])).rows[0];
+    if (done?.complete) out.push({ key: "materials.order_complete", text: "Everything on this order is delivered, and its supplier or pick-up or delivery is being changed.", values: { supplierId: s.supplierId, fulfilment: s.fulfilment } });
+    return out;
+  }
+  async function insertSetting(c: pg.PoolClient, orderId: string, projectId: string, s: { supplierId: string | null; fulfilment: string | null }, key: string, requestSha256: string, body: unknown, opts: { nothingChosen?: boolean } = {}) {
     if (s.supplierId !== null) {
       const { rows } = await c.query<{ active: boolean }>("select active from supplier where id = $1", [s.supplierId]);
       if (!rows[0]) throw new HttpError(400, "invalid", "supplierId names no supplier of yours.", { field: "supplierId" });
-      if (!rows[0].active) throw new HttpError(409, "supplier_inactive", "That supplier is not active.", { field: "supplierId" });
     }
+    await requireAcknowledged(c, { table: "material_order", id: orderId, projectId }, await settingWarnings(c, orderId, s, opts), body);
     const { rows } = await c.query<{ id: string }>(
       `insert into material_order_setting (company_id, order_id, supplier_id, fulfilment, idempotency_key, request_sha256)
        values (app_company_id(), $1, $2, $3, $4, $5) returning id`,
@@ -815,8 +881,8 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const withPaid = can(actor, "purchase.read");
     const { lineId, key, kind, units, occurredOn, note, jobDocumentId, paid, ref } = i;
     let receivedAs = i.receivedAs;
-    const { rows: found } = await c.query<{ order_id: string; project_id: string; fulfilment: "pickup" | "delivery" | "undecided"; ordered_units: string | null; quantity_unknown_reason: string | null; label: string }>(
-      `select l.order_id, o.project_id, o.fulfilment, l.ordered_units::text, l.quantity_unknown_reason, l.label
+    const { rows: found } = await c.query<{ order_id: string; project_id: string; agreement_id: string; fulfilment: "pickup" | "delivery" | "undecided"; ordered_units: string | null; quantity_unknown_reason: string | null; label: string }>(
+      `select l.order_id, o.project_id, o.agreement_id, o.fulfilment, l.ordered_units::text, l.quantity_unknown_reason, l.label
          from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id where l.id = $1`,
       [lineId],
     );
@@ -840,34 +906,39 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     // delivery was chosen since, takes that choice. It is resolved after the replay check (the hash holds what the client sent) and the
     // stored row says it, so 030's day trigger and writesDeliveryDay agree. No choice means no stated receipt: no day, as before.
     // Only for a person who may write a material day (agreement.manage, Owner/Admin; A14.md:92): the General contractor keeps no stated receipt, as on main.
-    if (kind === "delivered" && receivedAs === null && line.fulfilment === "undecided" && can(actor, "agreement.manage")) {
+    if (kind === "delivered" && receivedAs === null && can(actor, "agreement.manage")) {
       // Read under the order's lock (a settings change commits before or after this event, never between): the value the event is stored with.
       const effective = (await c.query<{ fulfilment: string }>("select fulfilment from material_order_effective(app_company_id(), $1)", [line.order_id])).rows[0]!.fulfilment;
-      receivedAs = effective === "delivery" ? "delivered_to_site" : effective === "pickup" ? "picked_up" : null;
+      // Gates 3: an order made as pick-up or delivery whose choice was changed (acknowledged) follows the choice as it stands, as an undecided one always has.
+      if (line.fulfilment === "undecided" || effective !== line.fulfilment) receivedAs = effective === "delivery" ? "delivered_to_site" : effective === "pickup" ? "picked_up" : null;
     }
     if (kind === "purchase") await requireOrderOpen(c, orderGate, line.project_id);
     // A delivery or a purchase over a day the agreement was not open is refused (the same dates the database checks).
     if (writesDeliveryDay({ kind, fulfilment: line.fulfilment, receivedAs })) await requireMaterialDay(c, line.order_id, occurredOn);
-    if (kind === "returned" && jobDocumentId === null) throw new HttpError(400, "invalid", "A return names its document (jobDocumentId).", { field: "jobDocumentId" });
     if (line.ordered_units === null) {
       throw new HttpError(409, "quantity_unknown", `This line's quantity is not known (${line.quantity_unknown_reason ?? "unknown"}), so nothing is recorded against it.`);
     }
+    // Gates 3 (docs/spec/acknowledge.md): what used to refuse the event now warns, and the person's Acknowledge records it and lets it through.
+    // The counts and the missing return document are the line's. (The date window stays a refusal: lien-ledger dates are the legal lane's.)
     const { rows: events } = await c.query<EventRow>("select e.kind, e.units::text from material_event e where e.line_id = $1", [lineId]);
-    const { rows: re } = await c.query<{ n: string }>("select coalesce(sum(ordered_units), 0)::text as n from material_order_line where reorder_of_line_id = $1", [lineId]);
-    const next = lineFulfilment(
-      BigInt(line.ordered_units),
-      [...events.map((e): MaterialEventInput => ({ kind: e.kind, units: BigInt(e.units) })), { kind, units }],
-      BigInt(re[0]!.n),
-    );
-    if (!next.ok) {
-      const messages = {
-        over_fulfilled: "Delivered, wrong, shorted and cancelled units pass what was ordered.",
-        substitution_exceeds_wrong: "More substitutions are decided than wrong units were delivered.",
-        return_exceeds_delivered: "More units are returned than were delivered or accepted.",
-        reorders_exceed_reorderable: "Reorders already cover more than the shorted and cancelled units.",
-      } as const;
-      throw new HttpError(409, next.code, messages[next.code]);
+    const t = sumsOf([...events.map((e): MaterialEventInput => ({ kind: e.kind, units: BigInt(e.units) })), { kind, units }]);
+    const ordered = BigInt(line.ordered_units);
+    const lineWarnings: AckWarning[] = [];
+    if (kind === "returned" && jobDocumentId === null) {
+      lineWarnings.push({ key: "materials.return_without_document", text: `This return on ${line.label} has no document attached.`, values: { units: units.toString() } });
     }
+    const counted = t.delivered + t.deliveredWrong + t.shorted + t.cancelled;
+    const allowed = ordered + t.returned + t.substitutionRefused;
+    if (counted > allowed) {
+      lineWarnings.push({ key: "materials.over_fulfilled", text: `More units are recorded on ${line.label} than were ordered: ${counted} delivered, wrong, shorted or cancelled against ${allowed} that can be.`, values: { ordered: ordered.toString(), counted: counted.toString(), allowed: allowed.toString() } });
+    }
+    if (t.substitutionAccepted + t.substitutionRefused > t.deliveredWrong) {
+      lineWarnings.push({ key: "materials.substitution_exceeds_wrong", text: `More substitutions are decided on ${line.label} than wrong units were delivered.`, values: { decided: (t.substitutionAccepted + t.substitutionRefused).toString(), wrong: t.deliveredWrong.toString() } });
+    }
+    if (t.returned > t.delivered + t.substitutionAccepted) {
+      lineWarnings.push({ key: "materials.return_exceeds_delivered", text: `More units are returned on ${line.label} than were delivered or accepted.`, values: { returned: t.returned.toString(), delivered: (t.delivered + t.substitutionAccepted).toString() } });
+    }
+    if (lineWarnings.length) await requireAcknowledged(c, { table: "material_order_line", id: lineId, projectId: line.project_id }, lineWarnings, i.body);
     const { rows } = await c.query<EventRow>(
       `insert into material_event (company_id, line_id, kind, units, job_document_id, occurred_on, received_as, note, paid_unit_cents, paid_price_unknown_reason, purchase_ref, idempotency_key, request_sha256)
        values (app_company_id(), $1, $2, $3::bigint, $4, $5::date, $6, $7, $8::bigint, $9, $10, $11, $12)
@@ -948,8 +1019,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       throw new HttpError(409, "change_not_accepted", "That is not an accepted change order of this project's agreement.");
     }
     await requireOrderOpen(c, orderGate, project.id);
-    const dup = await c.query("select 1 from material_order where agreement_id = $1 and source = 'change_order' and change_version_id = $2", [agreementId, changeVersionId]);
-    if (dup.rowCount) throw new HttpError(409, "change_already_ordered", "This change order already has its material order.");
+    const dup = await c.query<{ id: string }>("select id from material_order where agreement_id = $1 and source = 'change_order' and change_version_id = $2 order by created_at, id", [agreementId, changeVersionId]);
     const { rows: before } = await c.query<{ line_key: string; ordered_units: string | null; quantity_unknown_reason: string | null }>(
       `select l.line_key, l.ordered_units::text, l.quantity_unknown_reason
          from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
@@ -964,7 +1034,15 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       else if (cur.known) ordered.set(r.line_key, known(cur.value + BigInt(r.ordered_units)));
     }
     const { lines } = changeOrderLines(candidateLines(ch[0].snapshot_json), ordered);
-    if (lines.length === 0) throw new HttpError(409, "nothing_to_order", "Nothing to order: the change adds no materials beyond what is already ordered.");
+    // Gates 3 (docs/spec/acknowledge.md): a second order for the same change, and an order of nothing, are warnings. Subject the change version.
+    const orderWarnings: AckWarning[] = [];
+    if (dup.rowCount) {
+      orderWarnings.push({ key: "materials.change_already_ordered", text: "This change order already has its material order. Another order is being made for it.", values: { orders: dup.rows.map((r) => r.id) } });
+    }
+    if (lines.length === 0) {
+      orderWarnings.push({ key: "materials.nothing_to_order", text: "The change adds no materials beyond what is already ordered, so this order has no lines.", values: { changeVersionId } });
+    }
+    if (orderWarnings.length) await requireAcknowledged(c, { table: "estimate_version", id: changeVersionId, projectId: project.id }, orderWarnings, req.body);
     const orderId = await insertOrder(c, { agreementId, projectId: project.id, supplierId, fulfilment, source: "change_order", changeVersionId, key, requestSha256 });
     for (const l of lines) await insertLine(c, orderId, l);
     return { status: 201, body: { order: await orderResponse(c, actor, orderId) } };
@@ -987,7 +1065,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const paid = paidIn(b);
     const ref = optionalText(b, "reference", 100) ?? null;
     if ((paid !== null || ref !== null) && kind !== "purchase") throw new HttpError(400, "invalid", "The price paid and the reference go only with a purchase event.", { field: paid !== null ? "paidUnitPrice" : "reference" });
-    const r = await recordEvent(c, actor, { lineId, key, kind, units, occurredOn, note, jobDocumentId, receivedAs, paid, ref });
+    const r = await recordEvent(c, actor, { lineId, key, kind, units, occurredOn, note, jobDocumentId, receivedAs, paid, ref, body: b });
     return { status: r.replayed ? 200 : 201, body: r.replayed ? { event: r.event, replayed: true } : { event: r.event } };
   }));
 
@@ -1002,7 +1080,6 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const b = obj(req.body);
     const key = idempotency(b);
     const chosen = settingIn(b);
-    if (chosen.supplierId === null && chosen.fulfilment === null) throw new HttpError(400, "invalid", "Choose a supplier or pick-up or delivery.", { field: "supplierId" });
     if (b.expectedSettingId === undefined) throw new HttpError(400, "invalid", "expectedSettingId is the head you read, or null when there is none.", { field: "expectedSettingId" });
     const expected = uuidIn(b, "expectedSettingId", true);
     const requestSha256 = settingSha(orderId, chosen);
@@ -1017,7 +1094,11 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     }
     const head = (await c.query<{ setting_id: string | null }>("select setting_id from material_order_effective(app_company_id(), $1)", [orderId])).rows[0]!.setting_id;
     if (head !== expected) throw new HttpError(409, "stale_revision", "This order's supplier or pick-up or delivery changed since you read it.", { settingId: head });
-    await insertSetting(c, orderId, chosen, key, requestSha256);
+    // Nothing chosen is a warning (Gates 3): the setting is saved with the order's own pick-up or delivery, undecided on an order that has none, so the
+    // table's "something is chosen" check holds and nothing about the order changes. The request's hash stays that of the request.
+    const nothing = chosen.supplierId === null && chosen.fulfilment === null;
+    const stored = nothing ? { supplierId: null, fulfilment: (await c.query<{ fulfilment: string }>("select fulfilment from material_order_effective(app_company_id(), $1)", [orderId])).rows[0]!.fulfilment } : chosen;
+    await insertSetting(c, orderId, orders[0].project_id, stored, key, requestSha256, req.body, { nothingChosen: nothing });
     return { status: 201, body: { order: await orderResponse(c, actor, orderId) } };
   }));
 
@@ -1076,7 +1157,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
           supplierId: chosen.supplierId !== null && chosen.supplierId !== eff.supplier_id ? chosen.supplierId : null,
           fulfilment: chosen.fulfilment !== null && chosen.fulfilment !== eff.fulfilment ? chosen.fulfilment : null,
         };
-        if (change.supplierId !== null || change.fulfilment !== null) await insertSetting(c, orderId, change, setKey, setSha);
+        if (change.supplierId !== null || change.fulfilment !== null) await insertSetting(c, orderId, orders[0].project_id, change, setKey, setSha, req.body);
       }
     }
     const events: unknown[] = [];
@@ -1087,7 +1168,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
         throw new HttpError(409, "quantity_unknown", `This line's quantity is not known (${row.quantity_unknown_reason ?? "unknown"}), so nothing is recorded against it.`, { lineId: l.lineId });
       }
       const units = l.units ?? BigInt(row.ordered_units!);
-      const r = await recordEvent(c, actor, { lineId: l.lineId, key: lineKey(key, l.lineId), kind: "purchase", units, occurredOn, note: null, jobDocumentId: null, receivedAs: null, paid: l.paid, ref });
+      const r = await recordEvent(c, actor, { lineId: l.lineId, key: lineKey(key, l.lineId), kind: "purchase", units, occurredOn, note: null, jobDocumentId: null, receivedAs: null, paid: l.paid, ref, body: b });
       if (!r.replayed) replayed = false;
       events.push(r.event);
     }
@@ -1126,9 +1207,15 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     if (l.ordered_units === null) throw new HttpError(409, "quantity_unknown", `This line's quantity is not known (${l.quantity_unknown_reason ?? "unknown"}), so it cannot be reordered.`);
     const { rows: events } = await c.query<EventRow>("select e.kind, e.units::text from material_event e where e.line_id = $1", [lineId]);
     const { rows: re } = await c.query<{ n: string }>("select coalesce(sum(ordered_units), 0)::text as n from material_order_line where reorder_of_line_id = $1", [lineId]);
-    const f = lineFulfilment(BigInt(l.ordered_units), events.map((e): MaterialEventInput => ({ kind: e.kind, units: BigInt(e.units) })), BigInt(re[0]!.n));
-    if (!f.ok || !reorderAllowed(f.fulfilment, units).ok) {
-      throw new HttpError(409, "reorder_exceeds_unfulfilled", "A reorder covers only units the supplier shorted or cancelled that nobody has reordered.");
+    const f = figuresOf(BigInt(l.ordered_units), events.map((e): MaterialEventInput => ({ kind: e.kind, units: BigInt(e.units) })), BigInt(re[0]!.n));
+    // Gates 3: a reorder past the shorted or cancelled units is a warning (migration 366's line guard says the same). Subject the line reordered.
+    if (!reorderAllowed(f, units).ok) {
+      await requireAcknowledged(
+        c,
+        { table: "material_order_line", id: lineId, projectId: orig.project_id },
+        [{ key: "materials.reorder_exceeds_unfulfilled", text: `A reorder normally covers only the units the supplier shorted or cancelled that nobody has reordered: ${f.reorderable} of ${l.label}, and ${units} are being reordered.`, values: { units: units.toString(), reorderable: f.reorderable.toString() } }],
+        req.body,
+      );
     }
     const orderId = await insertOrder(c, {
       agreementId: orig.agreement_id,
@@ -1272,10 +1359,17 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     if (body.storeRef === null) return null;
     const v = optionalText(body, "storeRef", 40);
     if (v === undefined) return null;
-    // Menards East is never used for orders (MAT-4, A3), with or without spaces or leading zeros; the table's check holds the exact value too.
-    if (v.replace(/^0+/, "") === "3192") throw new HttpError(400, "invalid", "Store 3192 is not used for orders (A3).", { field: "storeRef" });
     return v;
   };
+  /**
+   * Menards East (store 3192, with or without spaces or leading zeros) is normally not used for orders (MAT-4, A3). Gates 3: a warning, not a refusal
+   * ('materials.store_3192'; migration 367's supplier guard says the same). The subject is the supplier ('supplier', its id), or on a create the
+   * request's idempotency key.
+   */
+  const store3192 = (storeRef: string | null | undefined): AckWarning[] =>
+    typeof storeRef === "string" && storeRef.trim().replace(/^0+/, "") === "3192"
+      ? [{ key: "materials.store_3192", text: "Store 3192 is normally not used for orders (A3).", values: { storeRef: storeRef.trim() } }]
+      : [];
   const optionalField = (body: Record<string, unknown>, key: string, max: number): string | null | undefined =>
     body[key] === undefined ? undefined : body[key] === null ? null : (optionalText(body, key, max) ?? null);
 
@@ -1304,6 +1398,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
       return { status: 200, body: { supplier: supplierView(prior.rows[0]), replayed: true } };
     }
+    await requireAcknowledged(c, { table: "supplier", id: key, projectId: null }, store3192(fields.storeRef), b);
     const { rows } = await c.query<SupplierRow>(
       `insert into supplier (company_id, name, kind, store_ref, phone, email, address_line, note, active, idempotency_key, request_sha256)
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -1327,6 +1422,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     if (b.kind !== undefined) set("kind", oneOf(b, "kind", ["menards", "local", "other"] as const));
     const store = storeRefIn(b);
     if (store !== undefined) set("store_ref", store);
+    await requireAcknowledged(c, { table: "supplier", id, projectId: null }, store3192(store), b);
     for (const [field, column, max] of [["phone", "phone", 40], ["email", "email", 200], ["addressLine", "address_line", 300], ["note", "note", 500]] as const) {
       const v = optionalField(b, field, max);
       if (v !== undefined) set(column, v);

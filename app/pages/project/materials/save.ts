@@ -154,8 +154,7 @@ async function saveRecord(env: SaveEnv): Promise<Outcome> {
     const raw = ui.f["q:" + r.id] ?? r.figs!.open.toString();
     const n = units(raw);
     if (n === null) err["q:" + r.id] = t("Enter a whole number.");
-    else if (n > r.figs!.open) err["q:" + r.id] = t("That is more than is open on this line.");
-    else if (n > 0n) todo.push({ row: r, n });
+    else if (n > 0n) todo.push({ row: r, n }); // a count past what is open is a warning from the server (acknowledged, then recorded), not a refusal here
   }
   if (Object.keys(err).length) return fail(err);
   if (todo.length === 0) return { done: false, msg: t("Enter what came on at least one line.") };
@@ -183,20 +182,18 @@ async function saveAct(env: SaveEnv): Promise<Outcome> {
   const row = env.m.rows.find((r) => r.id === (ui.actRow || (mode === "return" ? ui.f.line : "")));
   if (mode === "return" && !ui.actRow && !ui.f.line) return fail({ line: t("Choose the line.") });
   if (!row || !row.figs || !mode) return noRow();
-  const fg = row.figs;
-  const cap = mode === "reorder" ? fg.reorderable : mode === "refuse" ? fg.pending : mode === "return" ? fg.returnable : fg.open;
   const n = units(ui.f.units ?? "");
   const err: Record<string, string> = {};
   if (n === null || n < 1n) err.units = t("Enter a whole number of units, 1 or more.");
-  else if (n > cap) err.units = mode === "reorder" ? tp("You can reorder up to {1}.", cap.toString()) : mode === "return" ? tp("More than was delivered. {1} can be returned.", cap.toString()) : t("That is more than is open on this line.");
+  // A count past the line's room is not refused here: the server warns (over the order, more substitutions than wrong units, more returned than
+  // delivered, a reorder past the short or cancelled units), the person acknowledges, and it is recorded (Gates 3).
   const typed = (ui.f.note ?? "").trim();
   if (mode === "wrong" && !ui.f.what) err.what = t("Say what was wrong.");
   // The General contractor cannot file the photo (delivery_photo is the Owner's, an Admin's and Crew's): his wrong delivery is recorded without one.
   if (mode === "wrong" && !env.files.photo && !env.noConfirmFile) err.photo = t("Add a photo of what came.");
   if (mode === "refuse" && !typed) err.note = t("Say why it is refused.");
-  // A return needs a photo of the slip or the items, and only the Owner and an Admin file it (return_photo): no control is drawn for the General contractor, and no write goes if one is forced.
+  // The photo of the slip or the items is the Owner's and an Admin's to file (return_photo), and a return without one warns on the server (Gates 3): no control is drawn for the General contractor, and no write goes if one is forced.
   if (mode === "return" && env.noConfirmFile) return { done: false, msg: t("Only the Owner or an Admin records a return, with its photo.") };
-  if (mode === "return" && !env.files.photo) err.photo = t("A return needs a photo of the slip or the items.");
   const file = env.noConfirmFile ? undefined : env.files.photo;
   if (file && fileProblem(file)) err.photo = fileProblem(file);
   if (Object.keys(err).length) return fail(err);
@@ -213,8 +210,7 @@ async function saveAct(env: SaveEnv): Promise<Outcome> {
   }
   const doc = (mode === "wrong" || mode === "return") && !env.noConfirmFile ? await fileOf(env, "photo", mode === "return" ? "return_photo" : "delivery_photo") : { id: null };
   if ("err" in doc) return { done: false, msg: doc.err };
-  // The server refuses a return with no document; never send one without (the photo was required above).
-  if (mode === "return" && !doc.id) return fail({ photo: t("A return needs a photo of the slip or the items.") });
+  // A return with no document is a warning from the server (Gates 3): acknowledged, it is recorded without one.
   const note = mode === "wrong" ? [ui.f.what, typed].filter(Boolean).join(" · ") : typed;
   const room = (f: Figures) => (mode === "refuse" ? f.pendingSubstitution : mode === "return" ? f.fulfilled : f.outstanding);
   const r = await eventsOver(env, row, count, KIND[mode], room, { note: note || null, doc: doc.id });

@@ -140,7 +140,7 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     }
   });
 
-  it("c. a stale head is 409 stale_revision; a replay answers 200 and writes nothing; another body on the key is 409 key_reused; a body with no choice is 400", async () => {
+  it("c. a stale head is 409 stale_revision; a replay answers 200 and writes nothing; another body on the key is 409 key_reused; a body with no choice is a warning (409 acknowledge_required)", async () => {
     const order = await draftOrder(relA.projectId);
     const k = key("set");
     const first = await post(jaran, `/material-orders/${order.id}/settings`, { idempotencyKey: k, supplierId: supA, expectedSettingId: null });
@@ -155,18 +155,23 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const stale = await setting(jaran, order.id, { supplierId: supB, expectedSettingId: null });
     expect(stale.status).toBe(409);
     expect(stale.body.error).toBe("stale_revision");
-    expect((await setting(jaran, order.id, { expectedSettingId: first.body.order.settingId })).status).toBe(400);
+    // Gates 3: nothing chosen is a warning, not a 400; nothing is written without the press.
+    const none = await setting(jaran, order.id, { expectedSettingId: first.body.order.settingId });
+    expect(none.status, JSON.stringify(none.body)).toBe(409);
+    expect(none.body.error).toBe("acknowledge_required");
+    expect(none.body.warnings.map((x: { key: string }) => x.key)).toContain("materials.setting_nothing_chosen");
     expect((await post(jaran, `/material-orders/${order.id}/settings`, { idempotencyKey: key("set"), supplierId: supB })).status).toBe(400);
     expect((await setting(jaran, order.id, { supplierId: "00000000-0000-4000-8000-000000000000", expectedSettingId: first.body.order.settingId })).status).toBe(400);
     expect((await rows(order.id)).length).toBe(1);
   });
 
-  it("d. pick-up or delivery is refused on an order made as pick-up or delivery, in the route and the database; its supplier may be chosen", async () => {
+  it("d. pick-up or delivery warns on an order made as pick-up or delivery (409 acknowledge_required), and the database refuses it until the press is on record; its supplier may be chosen", async () => {
     for (const made of ["pickup", "delivery"]) {
       const id = await rawOrder(relA, made);
       const r = await setting(jaran, id, { fulfilment: made === "pickup" ? "delivery" : "pickup", expectedSettingId: null });
       expect(r.status, JSON.stringify(r.body)).toBe(409);
-      expect(r.body.error).toBe("fulfilment_decided");
+      expect(r.body.error).toBe("acknowledge_required");
+      expect(r.body.warnings.map((x: { key: string }) => x.key)).toContain("materials.fulfilment_decided");
       expect(await asMember(w, jaran, (c) => attemptWithMessage(c, settingSql, [id, null, made, key("raw")]))).toMatch(/^RT409: fulfilment_decided/);
       const s = await setting(jaran, id, { supplierId: supA, expectedSettingId: null });
       expect(s.status, JSON.stringify(s.body)).toBe(201);
@@ -379,7 +384,8 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     for (const body of [{ supplierId: supB }, { fulfilment: "pickup" }]) {
       const r = await setting(w.ownerA, order.id, { ...body, expectedSettingId: head });
       expect(r.status, JSON.stringify(r.body)).toBe(409);
-      expect(r.body.error).toBe("order_complete");
+      expect(r.body.error).toBe("acknowledge_required");
+      expect(r.body.warnings.map((x: { key: string }) => x.key)).toContain("materials.order_complete");
     }
     expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [order.id, supB, null, key("raw")]))).toMatch(/^RT409: order_complete/);
     expect(await asMember(w, jaran, (c) => attemptWithMessage(c, settingSql, [order.id, null, "pickup", key("raw")]))).toMatch(/^RT409: order_complete/);
@@ -428,7 +434,8 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
   const complete = async (orderId: string) => {
     const r = await setting(w.ownerA, orderId, { supplierId: supB, expectedSettingId: await head(orderId) });
     expect(r.status, JSON.stringify(r.body)).toBe(409);
-    expect(r.body.error).toBe("order_complete");
+    expect(r.body.error).toBe("acknowledge_required");
+    expect(r.body.warnings.map((x: { key: string }) => x.key)).toContain("materials.order_complete");
     expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [orderId, supA, null, key("raw")]))).toMatch(/^RT409: order_complete/);
   };
 

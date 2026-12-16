@@ -816,4 +816,4 @@ This lane converts every stop outside legal (lane legal 1) and documents and mon
     - Delete on an open job is only on Archive rows of the Index (an open job is deleted from the API, or retired first).
     - Open for Carson: build them, or leave them.
 10. **A pitch correction's reason** is still asked for on the Measure tab (the server never requires it). Pull request 321 makes it warn instead.
-11. **Any member's Acknowledge counts** (legal 1's block): the rule is for the Owner, and today only the Owner signs in. Open for Carson when other roles return: should their Acknowledge be refused?
+11. **Warn with Acknowledge is for the Owner and Admins only.** Decided 2026-12-16 by the recommended default (relayed by the coordinator); Carson may revisit. Carson's rule, 2026-12-16, is "Nothing for the owner should be blocked", so when other roles can sign in again they keep the original stops: they see the same messages, with no Acknowledge button. Today only the Owner signs in, and legal 1's block lets any active member acknowledge. That needs a change when other roles return.

@@ -4,7 +4,7 @@
 export const SJ = {
   settingsLink: "Sample job",
   title: "Sample job",
-  lead: "A sample job at 409 Woodford St, Missoula, to practise on. Its people are fictional. Nothing for it leaves the app: no email, text, letter or payment. It is left out of totals, the CPA export and the Index CSV unless you include it there.",
+  lead: "A sample street, Sample Court in west Missoula, to practise on: twelve made-up homes at different stages, with the full replacement job at 107 Sample Ct. Its people are fictional. Nothing for it leaves the app: no email, text, letter or payment. It is left out of totals, the CPA export and the Index CSV unless you include it there.",
   loading: "Loading…",
   absent: "There is no sample job yet.",
   present: "The sample job is in your account:",
@@ -19,7 +19,10 @@ export const SJ = {
   already: "The sample job was already there.",
   alreadyHint: "Remove, then Add, to pick up the sample house and any new steps.",
   removed: "The sample job was removed.",
+  tilesNote: "The map's picture tiles may still show the Sample Court pins for up to an hour after you remove it.",
+  lotsTitle: "The twelve homes",
   stepsTitle: "What was done",
+  legacyJob: "Remove the old sample job first, then Add.",
   needsMissoula: "Add the Missoula area first (Settings, Areas).",
   signedOut: "You are signed out. Sign in again.",
   denied: "Only the Owner or an Admin can add or remove the sample job.",
@@ -50,10 +53,41 @@ const STEP_NAMES: Record<string, string> = {
   review_request: "A review request",
   photos_skipped: "Photos left out",
   storm: "A storm report",
+  buildings: "The twelve buildings on the map",
+  building: "The building on the map",
+  lot: "This home",
+  not_visited: "Not visited",
+  no_answer: "Knocked, no answer",
+  not_interested: "Knocked, not interested",
+  interested: "Knocked, interested",
+  come_back: "Knocked, come back later",
+  inspection_booking: "The inspection booking (calendar)",
+  signed: "Signed",
+  in_production: "In production",
+  completed: "Completed",
+};
+
+/** The stage each home shows, in words. */
+export const STAGE_WORDS: Record<string, string> = {
+  not_visited: "Not visited",
+  no_answer: "Knocked, no answer",
+  not_interested: "Not interested",
+  interested: "Interested: a lead",
+  inspection_booked: "Inspection booked",
+  inspected: "Inspected with storm damage",
+  main_job: "The main job: a full replacement",
+  quoted: "Quoted (a draft quote)",
+  signed: "Signed (practice signing not built yet)",
+  in_production: "In production (practice signing not built yet)",
+  come_back: "Come back later",
+  completed: "Completed (practice signing not built yet)",
 };
 
 const RESULT_WORDS: Record<string, string> = {
   added: "added",
+  present: "already there",
+  previewed: "previewed",
+  drafted: "drafted",
   held: "held back",
   waiting_for_sample_house: "waiting for the sample house files",
   waiting_for_measurements: "waiting for measurements",
@@ -65,7 +99,13 @@ const REASON_WORDS: Record<string, string> = {
   no_route_adds_a_second_contact: "the app has no way yet to add a second contact",
   rule_set_unknown: "Montana's rules are not set yet, so the agreement warns instead of stopping",
   agreement_not_executed: "it needs an executed agreement",
+  practice_signature_pending: "the agreement is drafted, but a sample job cannot be signed until practice signing is built",
   nothing_leaves_the_app: "nothing for a sample job leaves the app",
+  no_peddler_licence_on_file: "no peddler licence is on file for you, and the sample never enters one",
+  no_owner_connection: "the server has no owner connection for this step",
+  no_sample_building: "the building is not on the map yet",
+  total_unknown: "the total is unknown until the sample prices are set, so the quote stays a draft",
+  acknowledge_required: "the total is unknown, and approving it needs your acknowledgement on the Quote tab; the sample leaves that choice to you",
 };
 
 export type SampleStep = { step: string; result: string; reason?: string };
@@ -74,7 +114,21 @@ export function alreadyNote(body: any): string {
   return `${SJ.already} ${typeof body?.hint === "string" && body.hint !== "" ? body.hint : SJ.alreadyHint}`;
 }
 
+export type SampleLot = { lot: number; address: string; stage: string; steps: SampleStep[] };
 export type SampleView = { present: boolean; projectId: string | null; jobNumber: number | null };
+
+/** The lots of an Add answer, or none when it is not the shape of one. */
+export function sampleLots(body: any): SampleLot[] {
+  if (!Array.isArray(body?.lots)) return [];
+  return body.lots
+    .filter((l: any) => typeof l?.lot === "number" && typeof l?.address === "string" && Array.isArray(l?.steps))
+    .map((l: any) => ({ lot: l.lot, address: l.address, stage: String(l.stage ?? ""), steps: l.steps }));
+}
+
+/** One home as a heading: "Lot 4, 104 Sample Ct, Missoula, MT 59808: Interested: a lead." */
+export function lotHeading(l: SampleLot): string {
+  return `Lot ${l.lot}, ${l.address}: ${STAGE_WORDS[l.stage] ?? l.stage.replace(/_/g, " ")}.`;
+}
 
 /** One step as a sentence: "The quote: waiting for measurements." A reason the app refused with is added in words, never as a code. */
 export function stepLine(s: SampleStep): string {
@@ -87,6 +141,7 @@ export function stepLine(s: SampleStep): string {
 /** What the person is told when the server refused: by status and code. */
 export function sampleFailure(status: number, code?: string, message?: unknown): string {
   if (code === "sample_needs_missoula") return SJ.needsMissoula;
+  if (code === "sample_legacy_job") return SJ.legacyJob;
   // The server's own words, written for people: which real record blocks Remove, or that a real property is at the sample's address.
   if ((code === "sample_purge_refused" || code === "sample_property_exists") && typeof message === "string" && message !== "") return message;
   if (status === 401) return SJ.signedOut;

@@ -5,7 +5,7 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 
 import { HttpError } from "../../server/authorize";
-import { appVersion, assertFits, bytesOfRow, csvOf, documentFileName, extOf, fileCell, manifestFiles, projectDir, safeSegment, sortedRows, stableJson, withoutSecrets, ZipWriter } from "../../server/bundle-export";
+import { appVersion, assertFits, bytesOfRow, csvOf, documentFileName, extOf, fileCell, manifestFiles, projectDir, README, safeSegment, sortedRows, stableJson, withoutSecrets, ZipWriter } from "../../server/bundle-export";
 
 // The project bundle's pure parts (docs/briefs/sample7-export-bundle.md): names, the $file cell, stable JSON, ordering, the size refusal, the zip writer.
 
@@ -31,6 +31,12 @@ describe("bundle names", () => {
     expect(extOf("application/json")).toBe("json");
     expect(extOf("image/jpeg")).toBe("jpg");
     expect(extOf(null)).toBe("bin");
+  });
+});
+
+describe("the README", () => {
+  it("says who exported, because bundle.json holds exportedBy", () => {
+    expect(README).toContain("exportedBy");
   });
 });
 

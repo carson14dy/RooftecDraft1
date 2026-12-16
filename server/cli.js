@@ -47,6 +47,13 @@
 // named by id or job number. --sample-only with --project is an error (exit 2). The email must be an Owner or an Admin (a short-lived session is made
 // for them and deleted after). It prints one summary line; it exits 1, with a plain message, when the bundle could not be written or its audit row not saved.
 //
+//   node server/cli.js import-bundle <file.zip> --email owner@example.org
+// import-bundle loads a project bundle (the zip export-bundle writes) into the company of that Owner/Admin on a local install (npm run stack), keeping the
+// ids, times and audit rows as the bundle has them (docs/briefs/sample7-export-bundle.md, part 2). The company must hold no other jobs; run twice it prints
+// "Already loaded: nothing changed." and changes nothing. The bundle is checked first (format, schema version, every file's SHA-256, safe names, names the
+// database knows); any refusal is a plain message, exit 1, and nothing was written. The load is one transaction as the database owner (DATABASE_URL), which must
+// be a superuser or have BYPASSRLS. It prints a summary: projects, rows by table, files stored, what the export left out, and an open question about people.
+//
 // Every command runs as the database owner (DATABASE_URL). The CLI never reads ROOFTEC_DB_LOGIN_SECRET: only the
 // server sets and uses the runtime logins (server/db-logins.ts).
 const [command, ...rest] = process.argv.slice(2);
@@ -55,7 +62,7 @@ const flag = (name) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 
-const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "clear-sign-in-locks", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import", "sample-add", "sample-remove", "export-bundle"];
+const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "clear-sign-in-locks", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import", "sample-add", "sample-remove", "export-bundle", "import-bundle"];
 
 async function load() {
   if (process.env.NODE_ENV === "production") return import("../build/server/index.js");
@@ -136,6 +143,19 @@ try {
     try {
       const out = await mod.exportBundleCommand({ email, out: outPath, sampleOnly: rest.includes("--sample-only"), projects });
       console.log(`bundle: ${out.projects} project${out.projects === 1 ? "" : "s"}, ${out.files} files, ${out.bytes} bytes, ${out.path}`);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+  } else if (command === "import-bundle") {
+    const email = flag("email");
+    const file = rest.find((a, i) => !a.startsWith("--") && rest[i - 1] !== "--email");
+    if (!email || !file) {
+      console.error("import-bundle needs the bundle file and --email (an Owner or Admin): import-bundle <file.zip> --email you@example.org");
+      process.exit(2);
+    }
+    try {
+      for (const line of mod.summaryLines(await mod.importBundleCommand({ email, file }))) console.log(line);
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
       process.exitCode = 1;

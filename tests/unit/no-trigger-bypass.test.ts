@@ -22,6 +22,8 @@ function files(dir: string, exts: readonly string[]): string[] {
 }
 
 const CODE = [".ts", ".tsx", ".js", ".mjs", ".cjs", ".sql", ".sh", ".yml", ".yaml", ".tf"];
+/** The bundle import (CLI only, database owner, one transaction); see the test below. */
+const RESTORE_EXCEPTION = new Set(["server/bundle-import.ts"]);
 
 describe("no trigger bypass and no hand-made customer document", () => {
   it("the scan reaches infra/aws (A52): its first-boot file and its OpenTofu files", () => {
@@ -40,8 +42,20 @@ describe("no trigger bypass and no hand-made customer document", () => {
         }
       })
       .filter((f) => bypass.test(readFileSync(f, "utf8")))
-      .map((f) => relative(ROOT, f));
+      .map((f) => relative(ROOT, f))
+      .filter((f) => !RESTORE_EXCEPTION.has(f));
     expect(found).toEqual([]);
+  });
+
+  // The one exception (sample 7 part 2; Carson, 2026-12-16: approved the T12 exception, "Allow loader exception"): the CLI's import-bundle loads a
+  // bundle's rows as a restore does. It switches only user triggers off, never the replication role or the foreign-key triggers, inside one
+  // transaction, and switches them on again before commit; tests/integration/sample7-import.test.ts proves none is left off after success or failure.
+  it("the restore exception switches user triggers only, and on again in the same file", () => {
+    for (const f of RESTORE_EXCEPTION) {
+      const text = readFileSync(join(ROOT, f), "utf8");
+      expect(text, f).not.toMatch(/session_replication_role|disable\s+trigger\s+all/i);
+      expect(text, f).toMatch(/enable trigger user/);
+    }
   });
 
   // T12 review F12: request SQL runs on rooftec_web, which a role reset leaves no stronger than rooftec_app. No code

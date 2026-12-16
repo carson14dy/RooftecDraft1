@@ -11,6 +11,7 @@ import { CREW_RETURN_COOKIE, crewDocumentRedirect } from "../app/lib/launch";
 import { viewerSource } from "../app/lib/viewer";
 
 import { type BundleChoice, type BundleResult, recordBundleExport, writeBundle } from "./bundle-export";
+import { importBundle, type ImportDeps, type ImportSummary } from "./bundle-import";
 import { authOptionsFromEnv, createAuth, INVITE_TTL_MS, inviteUser, resolveActor } from "./auth";
 import { type BackupOutcome, holdSnapshot, markDurable, startBackupRun } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
@@ -35,6 +36,7 @@ import { readViewer } from "./viewer";
 
 export { frameGuard } from "./frame-guard";
 export { startJobs } from "./jobs";
+export { summaryLines } from "./bundle-import";
 
 let api: Promise<express.Router | null> | null = null;
 /** The request and sign-in logins' pools, Better Auth and the API (T12 review F12), once built. */
@@ -308,6 +310,29 @@ export async function exportBundleCommand(
   } finally {
     await ctx.internalAdapter.deleteSession(session.token).catch(() => undefined);
   }
+}
+
+/**
+ * Loads a project bundle into the company of an Owner/Admin (cli import-bundle, docs/briefs/sample7-export-bundle.md part 2). The person is found by
+ * email and must be an Owner or Admin with a live membership; the load runs as the database owner (server/bundle-import.ts) and needs no session.
+ * `deps` is for tests: their owner pool and blob store, and the load's test seams.
+ */
+export async function importBundleCommand(
+  input: { email: string; file: string },
+  deps: { owner?: pg.Pool; blobs?: BlobStore; seams?: Pick<ImportDeps, "beforeCommit" | "afterUnpack" | "now"> } = {},
+): Promise<ImportSummary> {
+  const owner = deps.owner ?? livePool();
+  if (!deps.owner) await migrate(owner);
+  const email = input.email.trim().toLowerCase();
+  const found = await owner.query<{ user_id: string; name: string; membership_id: string; company_id: string; role: string }>(
+    `select u.id as user_id, u.name, m.id::text as membership_id, m.company_id::text as company_id, m.role::text as role
+       from auth_user u join membership m on m.user_id = u.id where lower(u.email) = $1 and m.revoked_at is null order by (m.role = 'owner_admin') desc, m.created_at, m.id limit 1`,
+    [email],
+  );
+  const who = found.rows[0];
+  if (!who) throw new Error(`No account has the email ${input.email.trim()}.`);
+  if (who.role !== "owner_admin") throw new Error(`${input.email.trim()} is not an Owner or Admin, so no bundle is loaded.`);
+  return importBundle(owner, input.file, { companyId: who.company_id, userId: who.user_id, membershipId: who.membership_id, name: who.name, email }, { blobs: deps.blobs ?? blobStoreFromEnv(), ...deps.seams });
 }
 
 /** A database name on the same server as DATABASE_URL, or a full connection URL, as a URL. */

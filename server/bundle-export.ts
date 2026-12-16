@@ -307,9 +307,9 @@ const MEMBER_TABLES = new Set(["tool_note", "tool_task", "tool_list"]);
  * exporting person's own notes, tasks and lists are read (MEMBER_TABLES). What stays out of the bundle is the rest: today only `notification`.
  */
 const BUNDLE_PRIVATE = PRIVATE_TABLES.filter((t) => t !== "project_step_entered" && !MEMBER_TABLES.has(t));
-const NEVER_TABLE = (t: string) => t.startsWith("auth_") || ["company", "membership", "audit_event", "schema_migrations", "spatial_ref_sys", "tenant_key"].includes(t) || BUNDLE_PRIVATE.includes(t);
+export const NEVER_TABLE = (t: string) => t.startsWith("auth_") || ["company", "membership", "audit_event", "schema_migrations", "spatial_ref_sys", "tenant_key"].includes(t) || BUNDLE_PRIVATE.includes(t);
 /** Parent rows and the child tables that hang off them with no project_id of their own. */
-const CHILDREN: ReadonlyArray<{ parent: string; child: string; col: string }> = [
+export const CHILDREN: ReadonlyArray<{ parent: string; child: string; col: string }> = [
   { parent: "contact", child: "contact_point", col: "contact_id" },
   { parent: "structure", child: "roof_section", col: "structure_id" },
   { parent: "studio_import", child: "studio_import_line", col: "import_id" },
@@ -754,8 +754,8 @@ export const README = `Rooftec project bundle (format ${BUNDLE_FORMAT})
 One zip with everything Rooftec holds for the jobs it names, as the Owner or an Admin sees it. It opens without Rooftec.
 
 Layout
-  bundle.json                      Written last. The format and schema versions, the app version, the export id and time, the company and
-                                   areas, the choice made, every project, and every other file here with its size and SHA-256
+  bundle.json                      Written last. The format and schema versions, the app version, the export id and time, who exported
+                                   (exportedBy: user id and membership id), the company and areas, the choice made, every project, and every other file here with its size and SHA-256
                                    (changedSinceUpload names a stored file whose bytes no longer match the hash recorded when it was stored;
                                    leftOut names what is not here and why).
   projects/<job number>/project.json
@@ -781,8 +781,10 @@ Conventions
   Columns that are secrets (link token hashes) are not in the bundle; leftOut names them. Other members' private notes, tasks and lists are not either (the exporting person's own on the job are in records).
 
 How to load it
-  Loading a bundle into a local Rooftec (node server/cli.js import-bundle) comes in part 2 of this work and is not built yet.
-  Any other program can read csv/*.csv and each project.json now.
+  Into a local Rooftec (npm run stack): bootstrap an empty company with its Owner, then run
+    node server/cli.js import-bundle <this file.zip> --email <that Owner's email>
+  It checks every file's SHA-256 first and refuses an unknown format or database version in plain words. It keeps the ids, times and
+  history, and a second run changes nothing. Any other program can read csv/*.csv and each project.json.
 `;
 
 type Chosen = { id: string; job_number: number };
@@ -854,6 +856,8 @@ export async function writeBundle(deps: BundleDeps, actor: Actor, choice: Bundle
           appVersion: opts.appVersion ?? appVersion(),
           exportId: randomUUID(),
           exportedAt: now.toISOString(),
+          // Who exported: the load maps this person to whoever loads the bundle (an added field of rooftec-bundle/1; older bundles do not have it).
+          exportedBy: { userId: actor.userId, membershipId: actor.membershipId },
           company: { name: company?.name ?? null, time_zone: company?.time_zone ?? null },
           areas: sortedRows([...areas.values()]),
           choice: { scope: choice.scope, ...(choice.projectIds ? { projects: choice.projectIds } : {}) },

@@ -29,12 +29,10 @@ export const lotAddressLine = (lot: number): string => `${100 + lot} ${STREET}`;
 export const lotAddress = (lot: number): string => `${lotAddressLine(lot)}, ${CITY.city}, ${CITY.state} ${CITY.postalCode}`;
 
 export type LotStage =
-  | "not_visited"
-  | "no_answer"
-  | "not_interested"
-  | "interested"
+  | "new_lead"
   | "inspection_booked"
   | "inspected"
+  | "measured"
   | "main_job"
   | "quoted"
   | "signed"
@@ -42,14 +40,14 @@ export type LotStage =
   | "come_back"
   | "completed";
 
-/** The stage each lot shows (the brief's table). */
+/** The stage each lot shows (docs/briefs/sample2-court-projects.md: lots 1 to 6 are projects up to quoted; lot 6, the 1963 roof, is asphalt shingles in a terracotta colour, so it prices like lot 5 and reads "quoted"). */
 export const LOT_STAGES: Readonly<Record<number, LotStage>> = {
-  1: "not_visited",
-  2: "no_answer",
-  3: "not_interested",
-  4: "interested",
-  5: "inspection_booked",
-  6: "inspected",
+  1: "new_lead",
+  2: "inspection_booked",
+  3: "inspected",
+  4: "measured",
+  5: "quoted",
+  6: "quoted",
   7: "main_job",
   8: "quoted",
   9: "signed",

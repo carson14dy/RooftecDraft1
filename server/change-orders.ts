@@ -58,8 +58,12 @@ import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVe
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
-/** The version_accepted refusal for a version that is not a change (prepare and approve). */
-export const VERSION_ACCEPTED_MESSAGE = "This project has an accepted version; changes go through a change order.";
+/** The version_accepted answer for a prepare on an accepted version whose agreement is not executed yet (nothing to amend: it says what to do). */
+export const VERSION_ACCEPTED_MESSAGE = "This version is accepted: execute its agreement, then changes come as a change order.";
+
+/** Another version is accepted (CG3, one accepted version per project): the answer says what to do instead (exception 3, nothing to acknowledge). */
+export const ANOTHER_ACCEPTED_MESSAGE =
+  "Another version of this project is accepted, so this one cannot be approved or accepted. To change the price, start a change order on the accepted version.";
 
 /** Cents as signed dollars text: "1200.00", "-300.00". */
 export function signedDollars(c: Cents): string {
@@ -356,8 +360,10 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
   if (v.state === "accepted") throw new HttpError(409, "already_accepted", `Version ${v.number} is already accepted.`);
   const jobClosed = (await c.query("select 1 from completion_record where project_id = $1 and kind = 'closed'", [v.project_id])).rowCount! > 0;
   const check = acceptCheck({ state: v.state, superseded: v.superseded, validUntil: v.valid_until, today: v.today });
-  if (!check.ok) throw new HttpError(409, check.code, CHANGE_ACCEPT_MESSAGES(v)[check.code]);
-  if (await projectHasAcceptedVersion(c, v.project_id, id)) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");
+  // An unknown valid-until (CLK-10 unset) is a warning below, not a stop; the change order is accepted with valid_until left unset.
+  const validityUnknown = !check.ok && check.code === "validity_unknown";
+  if (!check.ok && !validityUnknown) throw new HttpError(409, check.code, CHANGE_ACCEPT_MESSAGES(v)[check.code]);
+  if (await projectHasAcceptedVersion(c, v.project_id, id)) throw new HttpError(409, "another_version_accepted", ANOTHER_ACCEPTED_MESSAGE);
   if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
   // The customer's signed copy: the returned file this request names, when it is this version's own and was returned for this document.
   const { rows: file } = returnFileId === null ? { rows: [] } : await c.query<{ id: string; document_sha256: string | null }>("select id, document_sha256 from change_order_return_file where id = $1 and version_id = $2", [returnFileId, id]);
@@ -377,6 +383,13 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
   // Rules that warn and never stop (Carson, 2026-12-16; docs/spec/acknowledge.md). Every refusal above and below this call throws, so a refused
   // request rolls the recorded acknowledgement back with everything else.
   const warnings: Warning[] = [];
+  if (validityUnknown) {
+    warnings.push({
+      key: "quote.accept_validity_unknown",
+      text: `Rule: a quote is accepted while its price is still valid. Change order v${v.number} has no valid-until date because the price-hold days are unset (CLK-10), so its validity is not set. It is accepted with the valid-until left as "not set".`,
+      values: { versionNumber: v.number },
+    });
+  }
   if (jobClosed) {
     warnings.push({
       key: "change_order.accept_job_closed",

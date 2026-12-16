@@ -303,6 +303,8 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   const state = x ? STATE_WORD(x) : "";
   const waiting = !!x && x.state === "draft" && !x.superseded;
   const editable = !gc && isCur && waiting;
+  // A draft with a newer version is still approved on a press of Acknowledge (2026-12-16): the server warns, the page asks.
+  const supDraft = !gc && !!x && !isCur && x.state === "draft" && x.superseded;
   const mine = !!x && x.prepared?.userId === i.userId;
   const view = detail?.view;
   const basis = x?.pricing.basis ?? null;
@@ -379,7 +381,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     ...(approvedPill && ["approved", "issued", "accepted"].includes(x.state) ? [{ cls: "pg-pill is-ok", text: approvedPill }] : []),
   ];
   const blocks = reasons.map((r) => ({ pitch: true, text: ` ${r}` }));
-  const apWhy = !approvable && editable ? (reasons[0] ?? t("The total is unknown. Approving asks you to acknowledge it.")) : offline && editable ? t("Approving needs a connection. Nothing was saved.") : "";
+  const apWhy = supDraft ? tp("Version {1} has a newer version. Approving it asks you to acknowledge that.", x!.number) : !approvable && editable ? (reasons[0] ?? t("The total is unknown. Approving asks you to acknowledge it.")) : offline && editable ? t("Approving needs a connection. Nothing was saved.") : "";
   const sup = x ? next(x) : null;
 
   const doc = x?.documentSha256 ?? null;
@@ -398,7 +400,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     const amounts = c.amountHidden || c.value === undefined ? t("price not shown") : `${t("default")} ${!c.default ? t("Unknown").toLowerCase() : c.default.known ? c.default.value : tp("unknown ({1})", c.default.reason)}, ${t("used")} ${c.value}`;
     return { t: `${c.what} (${c.id}): ${amounts}, ${by}` };
   });
-  const apOpen = ui.sheet === "ap" && !!x && editable && can.approve;
+  const apOpen = ui.sheet === "ap" && !!x && (editable || supDraft) && can.approve;
   const apDone = false;
   // An unknown total no longer disables Approve (Carson, 2026-12-16): the server asks for an Acknowledge and the page shows it.
   const apOff = !detail || offline || busy || apDone;
@@ -417,8 +419,9 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   const handedState = !!x && ["approved", "issued"].includes(x.state);
   const sendShow = owner && can.send && isCur && handedState && !!doc && !gc;
   const accShow = can.accept && isCur && handedState;
-  const accOff = !x?.validUntil.known || expired || offline || busy;
-  const accWhy = !x?.validUntil.known ? t("This version has no valid-until date. Prepare a new version.") : expired ? t("This version has expired.") : offline ? t("Recording acceptance needs a connection. Nothing was saved.") : "";
+  // No valid-until date (CLK-10 unset) no longer disables the button (Carson, 2026-12-16): the server asks for an Acknowledge and the page shows it.
+  const accOff = expired || offline || busy;
+  const accWhy = !x?.validUntil.known ? t("This version has no valid-until date. Recording its acceptance asks you to acknowledge that.") : expired ? t("This version has expired.") : offline ? t("Recording acceptance needs a connection. Nothing was saved.") : "";
   const accBy = x?.accepted ? tp("Accepted · recorded {1} by {2}", momentText(x.accepted.at, zone), x.accepted.name ?? t("a former member")) : "";
 
   // ---- history (P-46): who prepared, approved, sent, closed and accepted each version, with the stored document's fingerprint
@@ -524,10 +527,10 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
       storedLine: doc ? t("The customer document is stored with its fingerprint. It never changes.") : "",
       untilLine: !gc && !!untilDay, untilFull: tp(" Price valid until {1}.", untilDay), warrLine: "",
       retLine: x!.state === "returned" ? tp("{1}: {2}", x!.withdrawn ? t("Withdrawn by the preparer") : t("Returned"), x!.stateReason ?? t("no reason recorded")) : "",
-      supLine: x!.superseded && !!sup && !["accepted", "voided", "declined"].includes(x!.state) ? tp("Superseded by version {1}. It can no longer be approved or accepted.", sup.number) : "",
+      supLine: x!.superseded && !!sup && !["accepted", "voided", "declined"].includes(x!.state) ? (x!.state === "draft" ? tp("Superseded by version {1}. Approving it asks you to acknowledge that, and it can no longer be accepted.", sup.number) : tp("Superseded by version {1}. It can no longer be approved or accepted.", sup.number)) : "",
       endLine: x!.state === "voided" ? tp("Voided: {1}. It can no longer be sent or accepted.", x!.stateReason ?? t("no reason recorded")) : x!.state === "declined" ? tp("Declined by the customer: {1}.", x!.stateReason ?? t("no reason recorded")) : "",
       noteLine: !gc && x!.outOfDate?.value === true ? tp("Measurements or prices changed after version {1} was prepared. Prepare version {2} to price the change.", x!.number, x!.number + 1) : "", showBlocks: editable && (blocks.length > 0 || marginWarn), blocks,
-      apActs: can.approve && editable, apOff: !detail || offline || busy, apWhy,
+      apActs: can.approve && (editable || supDraft), apOff: !detail || offline || busy, apWhy,
       tpOff: offline || busy, tpWhy: offline ? t("Approving needs a connection. Nothing was saved.") : "",
       salesActs: sales && editable && mine && can.prepare, subNot: false, subYes: true, subOff: true, subWhy: "", offLine: t("Withdrawing needs a connection. Nothing was saved."),
     },
@@ -544,7 +547,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     pgPrepShow: !gc && can.prepare && !acceptedAny, pgCoShow: !gc && !!acceptedAny, pgPrepOff: sales && waitingCur, pgPrepWhy: sales && waitingCur ? t("Withdraw the request to change the quote.") : "", pgPrepOpen: act.openPrepare,
     pgMNone: !i.data.model, pgMHas: !!i.data.model, pgMAria: tp("Model of the house at {1}", head.address_line ?? jobNumber),
     pgMBg: i.data.model ? `display:block;flex:1 1 auto;width:100%;height:150px;background:center/contain no-repeat url(/api/projects/${jobId}/model-file/content?v=${i.data.model.sha256.slice(0, 12)})` : "", pgModel: act.openModel,
-    pgHoldShow: holdShow, pgHold: { text: gc ? "" : noDate ? t("This version has no valid-until date, so it cannot be accepted. Prepare a new version.") : t("The price-hold days are not set (CLK-10), so each approval needs a valid-until date typed on it."), chip: false, enter: !noDate && can.approve, rep: false },
+    pgHoldShow: holdShow, pgHold: { text: gc ? "" : noDate ? t("This version has no valid-until date. Recording its acceptance asks you to acknowledge that.") : t("The price-hold days are not set (CLK-10), so each approval needs a valid-until date typed on it."), chip: false, enter: !noDate && can.approve, rep: false },
     kitHold: { chip: kitChips.CLK10, link: t("Enter the date when approving…") }, kitChips,
     pgApOpen: act.openApprove, pgReturn: act.openReturn,
     pgFold: ui.fold, pgFoldX: ui.fold ? "true" : "false", pgFoldToggle: act.foldToggle, pgTp: ui.tp, pgTpE: ui.tpE, pgTpBad: { price: ui.tpE.price ? "true" : "false", until: ui.tpE.until ? "true" : "false" },

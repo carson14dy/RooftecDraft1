@@ -93,9 +93,23 @@ export function missingS49(s49: S49Block): readonly ("legal name" | "address")[]
   return out;
 }
 
-function requireS49(s49: S49Block): ContractorText {
+/** The problems a caller may acknowledge so the document builds anyway: missing contractor, customer or property values print "not set". */
+export type PaymentAcknowledgeable = "required_fields";
+
+export interface PaymentBuildOptions {
+  readonly acknowledged?: readonly PaymentAcknowledgeable[];
+}
+
+const acked = (o: PaymentBuildOptions | undefined): boolean => o?.acknowledged?.includes("required_fields") === true;
+
+/** Typed text, or "not set" when the value is absent and the caller acknowledged it. */
+function textOrNotSet(name: string, value: Entered<string> | null, ok: boolean): string {
+  return value === null && ok ? "not set" : text(name, value as Entered<string>);
+}
+
+function requireS49(s49: S49Block, ok = false): ContractorText {
   const missing = missingS49(s49);
-  if (missing.length > 0) throw new PaymentDocumentError(missing);
+  if (missing.length > 0 && !ok) throw new PaymentDocumentError(missing);
   return contractorText(s49);
 }
 
@@ -132,8 +146,8 @@ function lienAllowed(k: InstallmentKind, w: LienWaiverPoint): boolean {
 /** An invoice for one installment (P4): contract total, paid to date and due now; the lien waiver line on progress and final only. */
 export function buildInvoice(i: {
   readonly s49: S49Block;
-  readonly customer: Entered<string>;
-  readonly property: Entered<string>;
+  readonly customer: Entered<string> | null;
+  readonly property: Entered<string> | null;
   readonly issuedDay: IsoDay;
   readonly installment: InstallmentKind;
   readonly dueUpon: Entered<string>;
@@ -142,10 +156,11 @@ export function buildInvoice(i: {
   readonly dueNow: Cents;
   readonly credits?: Cents;
   readonly lienWaiver: LienWaiverPoint;
-}): InvoiceDocument {
-  const contractor = requireS49(i.s49);
-  const customer = text("customer", i.customer);
-  const property = text("property", i.property);
+}, opts?: PaymentBuildOptions): InvoiceDocument {
+  const ok = acked(opts);
+  const contractor = requireS49(i.s49, ok);
+  const customer = textOrNotSet("customer", i.customer, ok);
+  const property = textOrNotSet("property", i.property, ok);
   const dueUpon = text("due upon", i.dueUpon);
   const issuedOn = day("issued day", i.issuedDay);
   const kind = installment(i.installment);
@@ -174,8 +189,8 @@ export function buildInvoice(i: {
 /** A receipt for one manual settled payment: amount, day, tender as entered, paid to date and remaining. No reference prints. */
 export function buildReceipt(i: {
   readonly s49: S49Block;
-  readonly customer: Entered<string>;
-  readonly property: Entered<string>;
+  readonly customer: Entered<string> | null;
+  readonly property: Entered<string> | null;
   readonly payment: {
     readonly amount: Cents;
     readonly receivedOn: IsoDay;
@@ -186,10 +201,11 @@ export function buildReceipt(i: {
   readonly remaining: Cents;
   readonly credits?: Cents;
   readonly overpaid?: Cents;
-}): ReceiptDocument {
-  const contractor = requireS49(i.s49);
-  const customer = text("customer", i.customer);
-  const property = text("property", i.property);
+}, opts?: PaymentBuildOptions): ReceiptDocument {
+  const ok = acked(opts);
+  const contractor = requireS49(i.s49, ok);
+  const customer = textOrNotSet("customer", i.customer, ok);
+  const property = textOrNotSet("property", i.property, ok);
   const tender = i.payment.tender === null ? null : text("tender", i.payment.tender);
   const receivedOn = day("received day", i.payment.receivedOn);
   const kind = installment(i.payment.installment);
@@ -223,14 +239,15 @@ export function buildReceipt(i: {
 /** A credit memo (P18): the invoice it corrects (by issue day and installment), the amount and the reason. */
 export function buildCreditMemo(i: {
   readonly s49: S49Block;
-  readonly customer: Entered<string>;
+  readonly customer: Entered<string> | null;
   readonly issuedDay: IsoDay;
   readonly invoiceRef: { readonly issuedOn: IsoDay; readonly installment: InstallmentKind };
   readonly amount: Cents;
   readonly reason: Entered<string>;
-}): CreditMemoDocument {
-  const contractor = requireS49(i.s49);
-  const customer = text("customer", i.customer);
+}, opts?: PaymentBuildOptions): CreditMemoDocument {
+  const ok = acked(opts);
+  const contractor = requireS49(i.s49, ok);
+  const customer = textOrNotSet("customer", i.customer, ok);
   const reason = text("reason", i.reason);
   const issuedOn = day("issued day", i.issuedDay);
   const refDay = day("invoice issue day", i.invoiceRef.issuedOn);

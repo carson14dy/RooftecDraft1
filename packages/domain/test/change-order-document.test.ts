@@ -112,7 +112,7 @@ describe("change order document", () => {
 });
 
 describe("change order document: acknowledged problems (Carson, 2026-12-16)", () => {
-  const ALL = { acknowledged: ["required_fields", "lines_mismatch", "total_unknown"] as const };
+  const ALL = { acknowledged: ["required_fields", "total_unknown"] as const };
   const buildAck = (over: Record<string, unknown>, opts: Parameters<typeof buildChangeOrder>[1] = ALL) =>
     buildChangeOrder(input(over) as unknown as Parameters<typeof buildChangeOrder>[0], opts);
   const noName = { ...S49, legalName: null };
@@ -125,7 +125,7 @@ describe("change order document: acknowledged problems (Carson, 2026-12-16)", ()
     expect(() => build({ totals: { old: null, next: 1120000n } })).toThrow(RangeError);
     expect(() => build({ totals: { old: 1000000n, next: null } })).toThrow(RangeError);
     // Another code acknowledged does not open this one.
-    expect(code(() => buildAck({ s49: noName }, { acknowledged: ["lines_mismatch", "total_unknown"] }))).toBe("required_fields");
+    expect(code(() => buildAck({ s49: noName }, { acknowledged: ["total_unknown"] }))).toBe("required_fields");
     expect(() => buildAck({ totals: { old: null, next: 1120000n } }, { acknowledged: ["required_fields"] })).toThrow(RangeError);
   });
 
@@ -173,10 +173,8 @@ describe("change order document: acknowledged problems (Carson, 2026-12-16)", ()
     expect(() => changeOrderFromCanonical(text.replace('"change":null', '"change":{"$n":"120000"}'))).toThrow(/unknown exactly when/);
   });
 
-  it("lines_mismatch: the lines print as typed", () => {
-    const doc = buildAck({ lines: [{ text: e("Decking"), cents: e(100000n) }] }, { acknowledged: ["lines_mismatch"] });
-    expect(printed(doc)).toContain("Decking: $1,000.00");
-    expect(doc.totals.change).toBe(120000n);
+  it("lines_mismatch stays a stop even with every acknowledgement (the stored document must decode)", () => {
+    expect(code(() => buildAck({ lines: [{ text: e("Decking"), cents: e(100000n) }] }))).toBe("lines_mismatch");
   });
 
   it("internal figures and unprintable text are not acknowledgeable", () => {

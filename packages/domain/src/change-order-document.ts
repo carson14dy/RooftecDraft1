@@ -37,7 +37,9 @@ export interface ChangeOrderDocument {
 }
 
 /** The problems a caller may acknowledge so the document builds anyway (unknown prints "not set", never 0). */
-export type ChangeOrderAcknowledgeable = "required_fields" | "lines_mismatch" | "total_unknown";
+// lines_mismatch is not acknowledgeable yet: the stored document's decoder (canonical.ts) refuses lines that do not add up to
+// the change, so an acknowledged mismatch would store a document that cannot be read back. The change-order PR decides it.
+export type ChangeOrderAcknowledgeable = "required_fields" | "total_unknown";
 
 export interface ChangeOrderBuildOptions {
   readonly acknowledged?: readonly ChangeOrderAcknowledgeable[];
@@ -112,7 +114,7 @@ export function buildChangeOrder(i: {
     sum += cents;
     return Object.freeze({ text: text(`line ${n + 1}`, l.text), cents });
   });
-  if (lines.length > 0 && change !== null && sum !== change && !ack("lines_mismatch")) throw new ChangeOrderDocumentError("lines_mismatch", ["lines do not add up to the change"]);
+  if (lines.length > 0 && change !== null && sum !== change) throw new ChangeOrderDocumentError("lines_mismatch", ["lines do not add up to the change"]);
   const doc: ChangeOrderDocument = {
     schema: CHANGE_ORDER_SCHEMA,
     contractor,

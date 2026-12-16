@@ -36,9 +36,6 @@ describe.skipIf(!hasDatabase)("sample 2: the walk of a full tear-off re-roof on 
   let executed = false;
   let permitId = "";
 
-  const guard = async (on: boolean) => {
-    await w.pool.query(`alter table delivery ${on ? "enable always" : "disable"} trigger a00_sample_no_send`);
-  };
   const owner = () => w.ownerA;
   const ok = (r: { status: number; body: any }, ...expected: number[]) => expect(expected, JSON.stringify(r.body)).toContain(r.status);
 
@@ -85,41 +82,23 @@ describe.skipIf(!hasDatabase)("sample 2: the walk of a full tear-off re-roof on 
     outcomes.set("agreement_prepare", { status: 201, error: null });
   }, 120_000);
 
-  it("the agreement's hand-over: a draft is not the issue, the in-person hand-over (sent) is refused by the guard, and execution needs it (agreements.ts:1391, :1691)", async () => {
-    // A hand-over of the agreement paper is queued (not a draft) and then sent: the guard refuses it for a sample job.
+  it("the agreement's hand-over and execution work in person with the guard on (migration 313: the practice signature; Carson, 2026-12-16)", async () => {
     const send = record(
       "agreement_delivery_in_person",
       await w.request(owner(), "POST", "/api/deliveries", { idempotencyKey: key("delivery"), mode: "manual", purpose: "agreement", versionId, agreementId: agreement.id, recipients: [{ projectContactId: contact.projectContactId, channel: "in_person" }] }),
     );
-    expect(send.status).toBe(409);
-    expect(send.body.error).toBe("sample_no_send");
-    // Test-only: the guard is off for the hand-over and the execution, then on again, so the steps after the agreement can be walked.
-    await guard(false);
-    try {
-      const queued = await w.request(owner(), "POST", "/api/deliveries", { idempotencyKey: key("delivery"), mode: "manual", purpose: "agreement", versionId, agreementId: agreement.id, recipients: [{ projectContactId: contact.projectContactId, channel: "in_person" }] });
-      ok(queued, 201);
-      const handed = await w.request(owner(), "POST", `/api/deliveries/${queued.body.deliveries[0].id}/handoff`, {});
-      ok(handed, 200);
-      expect(handed.body.status).toBe("sent");
-    } finally {
-      await guard(true);
-    }
+    ok(send, 201);
+    const handed = await w.request(owner(), "POST", `/api/deliveries/${send.body.deliveries[0].id}/handoff`, {});
+    ok(handed, 200);
+    expect(handed.body.status).toBe("sent");
     // In person, on paper: a signed return, no link.
     const sig = await recordSignature(w, agreement, contact, { method: "paper_in_person" });
     ok(sig, 201);
     const noticed = await oralNotice(w, agreement.id, sig.body.agreement.revision);
-    const refused = record("execute", await execute(w, noticed, contact));
-    expect(refused.status).toBe(409);
-    expect(refused.body.error).toBe("sample_no_send");
-    await guard(false);
-    try {
-      const ran = await execute(w, noticed, contact);
-      ok(ran, 200);
-      executed = true;
-      expect((await w.pool.query("select count(*)::int as n from signed_link where project_id = $1", [projectId])).rows[0].n).toBe(0);
-    } finally {
-      await guard(true);
-    }
+    const ran = record("execute", await execute(w, noticed, contact));
+    ok(ran, 200);
+    executed = true;
+    expect((await w.pool.query("select count(*)::int as n from signed_link where project_id = $1", [projectId])).rows[0].n).toBe(0);
   }, 120_000);
 
   it("the payment schedule, a deposit invoice DRAFT and a recorded deposit all work with the guard on", async () => {
@@ -193,7 +172,7 @@ describe.skipIf(!hasDatabase)("sample 2: the walk of a full tear-off re-roof on 
     // eslint-disable-next-line no-console
     console.log([...outcomes].map(([step, o]) => `${step}: ${o.status}${o.error ? ` ${o.error}` : ""}`).join("\n"));
     const blocked = [...outcomes].filter(([, o]) => o.error === "sample_no_send").map(([s]) => s);
-    expect(blocked.sort()).toEqual(["agreement_delivery_in_person", "execute", "review_request"]);
+    expect(blocked.sort()).toEqual(["review_request"]);
     // Everything else in the walk answered with a success status (or the world's own order hold, which is not the sample guard).
     expect([...outcomes].filter(([s, o]) => o.error !== null && s !== "material_order" && !blocked.includes(s))).toEqual([]);
   });

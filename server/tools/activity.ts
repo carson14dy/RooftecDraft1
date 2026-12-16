@@ -10,7 +10,7 @@ import { companyToday, type Route } from "./common";
 /**
  * The Activity tab and its needs-attention queue (A23 engine).
  *
- *   GET /api/tools/activity?filter=all|customers|team|approvals|paperwork|money|needs|audit&before=<audit id>&limit=<1..100>     activity.read
+ *   GET /api/tools/activity?filter=all|customers|team|approvals|paperwork|money|needs|audit&before=<audit id>&limit=<1..100>&includeSample=1     activity.read
  *
  * Every answer also holds `today`, `timeZone` and `can: { money, audit, filters }` (the filters this viewer may use; audit is not listed).
  * The feed is shaped from the audit trail through the registry below: each entry names a table, an action and (where needed) a state change.
@@ -102,7 +102,10 @@ function visibility(a: Actor): string {
   return `(r.kind = 'team' or (r.kind in ${kinds} and ${scope}))`;
 }
 
-async function feed(c: pg.PoolClient, a: Actor, kind: Kind | null, before: string | null, limit: number) {
+/** A sample job (migration 310; a practice signature, 313) stays out of the feed and the needs list unless the request asks (includeSample=1). A literal: no query's parameter list changes. */
+const noSample = (req: express.Request): string => (req.query.includeSample === "1" ? "" : " and not p.sample");
+
+async function feed(c: pg.PoolClient, a: Actor, kind: Kind | null, before: string | null, limit: number, ex: string) {
   if (!can(a, "project.read")) return { filter: kind, rows: [] as FeedRow[], nextBefore: null };
   const withAmount = can(a, "payment.read");
   // One more row than the page holds says whether a next page exists.
@@ -115,7 +118,7 @@ async function feed(c: pg.PoolClient, a: Actor, kind: Kind | null, before: strin
                from audit_event a
               where (${MAPPED}) and ($1::bigint is null or a.id < $1::bigint)) r
        join project p on p.id = r.project_id::uuid
-      where p.deleted_at is null and $3::text is not null and ($4::text is null or r.kind = $4) and ${visibility(a)}
+      where p.deleted_at is null${ex} and $3::text is not null and ($4::text is null or r.kind = $4) and ${visibility(a)}
       order by r.id desc limit $2::int`,
     [before, limit + 1, a.userId, kind],
   );
@@ -148,19 +151,19 @@ async function audit(c: pg.PoolClient, before: string | null, limit: number) {
  * the Owner or an Admin all) and the newest failed backup run (the Owner or an Admin only; a failed copy outside AWS counts). Each list stops at 200 and `truncated` says so. No threshold is invented: a pending photo is listed from
  * the moment it is pending, with the time it began waiting. A row on a deleted job is left out, and a member without project.read gets no job.
  */
-async function needs(c: pg.PoolClient, a: Actor) {
+async function needs(c: pg.PoolClient, a: Actor, ex: string) {
   const all = a.role === "owner_admin";
   const jobs = can(a, "project.read");
   const photos = await c.query<{ id: string; project_id: string; job_number: number; user_id: string; at: string }>(
     `select ph.id, ph.project_id, p.job_number, ph.captured_by as user_id, ${ISO_US("ph.created_at")} as at
        from photo ph join project p on p.company_id = ph.company_id and p.id = ph.project_id
-      where ph.state = 'pending' and p.deleted_at is null and ($1::boolean or ph.captured_by = $2) order by ph.created_at, ph.id limit ${NEEDS_LIMIT + 1}`,
+      where ph.state = 'pending' and p.deleted_at is null${ex} and ($1::boolean or ph.captured_by = $2) order by ph.created_at, ph.id limit ${NEEDS_LIMIT + 1}`,
     [all, a.userId],
   );
   const failed = await c.query<{ id: string; project_id: string; job_number: number; user_id: string; reason: string | null; at: string }>(
     `select d.id, d.project_id, p.job_number, d.created_by as user_id, d.failed_reason as reason, ${ISO_US("coalesce(d.outcome_at, d.created_at)")} as at
        from delivery d join project p on p.company_id = d.company_id and p.id = d.project_id
-      where d.status = 'failed' and p.deleted_at is null and ($1::boolean or d.created_by = $2) order by coalesce(d.outcome_at, d.created_at), d.id limit ${NEEDS_LIMIT + 1}`,
+      where d.status = 'failed' and p.deleted_at is null${ex} and ($1::boolean or d.created_by = $2) order by coalesce(d.outcome_at, d.created_at), d.id limit ${NEEDS_LIMIT + 1}`,
     [all, a.userId],
   );
   // Only the newest run counts: an older failure that a later run has passed is not listed. A failed copy outside AWS fails the run itself (034), so status alone tells it; the app role never reads second_copy.
@@ -207,13 +210,13 @@ export function registerActivityRoutes(api: express.Router, route: Route): void 
     const filter = q.filter === undefined ? "all" : q.filter;
     const before = cursorOf(q.before);
     const limit = limitOf(q.limit);
-    if (filter === "needs") return { body: { ...(await needs(c, a)), ...(await frame(c, a)) } };
+    if (filter === "needs") return { body: { ...(await needs(c, a, noSample(req))), ...(await frame(c, a)) } };
     if (filter === "audit") {
       if (!can(a, "audit.read")) refuse("The audit trail is for the Owner or an Admin.");
       return { body: { ...(await audit(c, before, limit)), ...(await frame(c, a)) } };
     }
     if (typeof filter !== "string" || !Object.prototype.hasOwnProperty.call(FILTERS, filter)) throw new HttpError(400, "invalid", "filter is all, customers, team, approvals, paperwork, money, needs or audit.");
     if (filter === "money" && !can(a, "payment.read")) refuse("Payment rows are for the Owner or an Admin.");
-    return { body: { ...(await feed(c, a, FILTERS[filter as keyof typeof FILTERS], before, limit)), ...(await frame(c, a)) } };
+    return { body: { ...(await feed(c, a, FILTERS[filter as keyof typeof FILTERS], before, limit, noSample(req))), ...(await frame(c, a)) } };
   }));
 }

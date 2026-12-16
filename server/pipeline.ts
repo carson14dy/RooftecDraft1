@@ -57,6 +57,8 @@ export interface PipelineRow {
   lastActivityAt: string;
   /** The token a move sends back as its revision: the job's revision plus its stages' revisions. Every write to either moves it. */
   moveRevision?: number;
+  /** A SAMPLE job (migration 310): the card labels it. */
+  sample?: boolean;
   /** The Leads steps only: the latest call logged (ISO), and the next open appointment (ISO); null when there is none. */
   lastContactAt?: string | null;
   nextVisitAt?: string | null;
@@ -95,11 +97,11 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
 
     const { rows } = await c.query<{
       id: string; job_number: number; address_line: string | null; unit: string | null; city: string | null; customer: string | null; work_type: string;
-      next_action: string | null; next_action_due: string | null; accountable_user_id: string | null; sold_by: string | null; last_at: Date;
+      next_action: string | null; next_action_due: string | null; accountable_user_id: string | null; sold_by: string | null; sample: boolean; last_at: Date;
       wait: boolean; held: boolean; contract: string | null; move_revision: number; last_contact: Date | null; next_visit: Date | null;
     }>(
       `select p.id, p.job_number, pr.address_line, pr.unit, pr.city, p.work_type::text as work_type, p.next_action,
-              to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due, p.accountable_user_id, p.sold_by,
+              to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due, p.accountable_user_id, p.sold_by, p.sample,
               (select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id and ct.company_id = $1 where pc.project_id = p.id and pc.company_id = $1 order by pc.is_primary desc, ct.name limit 1) as customer,
               greatest(p.updated_at, (select max(s.updated_at) from project_stage_status s where s.project_id = p.id),
                        (select max(v.updated_at) from estimate_version v where v.project_id = p.id)) as last_at,
@@ -128,6 +130,7 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
         step: steps.get(r.id)!, nextAction: r.next_action, nextActionDue: r.next_action_due, accountableUserId: r.accountable_user_id,
         lastActivityAt: new Date(r.last_at).toISOString(),
         moveRevision: r.move_revision,
+        sample: r.sample,
         ...(LEAD_STEPS.has(steps.get(r.id)!)
           ? { lastContactAt: r.last_contact ? new Date(r.last_contact).toISOString() : null, nextVisitAt: r.next_visit ? new Date(r.next_visit).toISOString() : null }
           : {}),

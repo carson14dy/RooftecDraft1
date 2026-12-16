@@ -126,8 +126,8 @@ export interface DrawerBuilding {
   words: { use: string; classCheck: string; size: string; [k: string]: string };
   credit: string;
 }
-export interface DrawerProperty { id: string; addressLine: string | null; match: string; matchWords: string; openProjects: number; pinDistanceM: number | null; pinDistanceWords: string }
-export interface DrawerJob { id: string; jobNumber: string; status: string; workType: string; address: string | null; amountsWithheld?: boolean; [k: string]: unknown }
+export interface DrawerProperty { id: string; sample?: boolean; addressLine: string | null; match: string; matchWords: string; openProjects: number; pinDistanceM: number | null; pinDistanceWords: string }
+export interface DrawerJob { id: string; sample?: boolean; jobNumber: string; status: string; workType: string; address: string | null; amountsWithheld?: boolean; [k: string]: unknown }
 export interface DrawerPermit {
   record: string;
   descriptionQuoted: string | null;

@@ -2,8 +2,8 @@
 // page bag (./bag.ts) on the job's data (./data.ts), as A28's Overview and A30's Measure are. The shell's own values come from the office layout's bag (Outlet
 // context). What the person does here calls the real routes (./writes.ts); the sheets are the board's own (./sheets.ts). The page draws no action control while the
 // Owner is viewing as someone else: the server's `may` is withheld here, and every write also refuses before it is sent.
-// Log a call opens the office layout's P-17 (app/shell/lead-sheets/). Waiting on their sheets (P-20 needs the visit kind, G9; and the kit's sender): Book a visit, Reschedule, Cancel the visit, Text and Do not contact say so and send nothing. The
-// functions behind them are written and tested (./writes.ts).
+// Log a call opens the office layout's P-17 (app/shell/lead-sheets/). Book a visit, Reschedule and Cancel the visit open the hand-written ./VisitSheet.tsx (the design draws none; the rules are ./visit-sheet.ts).
+// Waiting on their sheets (the kit's sender): Text and Do not contact say so and send nothing. The functions behind them are written and tested (./writes.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
@@ -19,6 +19,8 @@ import { confFields, consFields, currentVisit, languageFields, leadFromFields, N
 import { t } from "./words";
 import { type Channel, contactProblems, editContact, isStale, markArrived } from "./writes";
 import { StatusLine } from "../../../ui/StatusLine";
+import { NO_VISIT, saveVisit, type VisitMode, type VisitSheet as VisitState, visitFields } from "./visit-sheet";
+import { VisitDialog } from "./VisitSheet";
 
 /** The customer block's edit form: what is typed, what is wrong, a save running, and a 409 met. */
 interface CE {
@@ -49,6 +51,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
   const [sheet, setSheet] = useState<Sheet>(NO_SHEET);
   // A save and a press run once at a time: no lead route reads an idempotency key, so a second press before the first renders would be sent twice.
   const busy = useRef(false);
+  const [vs, setVs] = useState<VisitState>(NO_VISIT);
   const [ce, setCe] = useState<CE>(NO_CE);
   const opener = useRef<HTMLElement | null>(null);
   const zone = timeZone || "America/Chicago";
@@ -75,6 +78,17 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
   }, []);
   const setField = useCallback((k: string, v: string) => setSheet((s) => ({ ...s, F: { ...s.F, [k]: v }, E: { ...s.E, [k]: "" }, msg: "" })), []);
 
+  const closeVisit = useCallback(() => {
+    setVs(NO_VISIT);
+    const el = opener.current;
+    opener.current = null;
+    if (el && document.contains(el)) setTimeout(() => el.focus(), 0);
+  }, []);
+  const openVisit = useCallback((mode: VisitMode) => {
+    if (!opener.current) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setVs({ ...NO_VISIT, mode, F: visitFields() });
+  }, []);
+
   const waiting = useCallback(() => say(t("This sheet is not built yet. Nothing was changed.")), []);
   const act: Actions = useMemo(
     () => ({
@@ -83,7 +97,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
       toggleMore: () => setUi((u) => ({ ...u, moreOpen: !u.moreOpen })),
       menuKey: () => {},
       logCall: openLogCall ? () => openLogCall(jobId, () => void fresh()) : waiting,
-      bookVisit: waiting, rescheduleVisit: waiting, cancelVisit: waiting, text: waiting, doNotContact: waiting,
+      bookVisit: () => openVisit("book"), rescheduleVisit: () => openVisit("resched"), cancelVisit: () => openVisit("cancel"), text: waiting, doNotContact: waiting,
       confirmVisit: () => openSheet("PG-CONF", confFields()),
       arriveVisit: () => {
         const h = headRef.current;
@@ -109,7 +123,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
         openSheet("PG-CONS", consFields(h, ch), anchor);
       },
     }),
-    [navigate, reload, waiting, openSheet, online, fresh, openLogCall, jobId],
+    [navigate, reload, waiting, openSheet, openVisit, online, fresh, openLogCall, jobId],
   );
 
   const save = useCallback(async () => {
@@ -139,6 +153,53 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
       if (aside) (toast ?? say)(aside);
     }
   }, [sheet, online, zone, closeSheet, fresh, toast]);
+
+  // ---- The visit sheets: Save validates, sends the one write, and on a refusal or a 409 keeps the sheet open with the typing.
+  const saveVisitNow = useCallback(async () => {
+    const h = headRef.current;
+    if (!vs.mode || !h || vs.busy || busy.current || !online) return;
+    busy.current = true;
+    setVs((x) => ({ ...x, busy: true, msg: "", E: {} }));
+    let r: Awaited<ReturnType<typeof saveVisit>>;
+    try {
+      r = await saveVisit(vs, h, fetch, gateRef.current, zone);
+    } finally {
+      busy.current = false;
+    }
+    if (r.kind === "ok") {
+      closeVisit();
+      say(r.done);
+      await fresh();
+    } else if (r.kind === "errors") {
+      setVs((x) => ({ ...x, busy: false, E: r.E }));
+      setTimeout(() => document.getElementById(r.E.when ? "pg-visit-when" : "pg-visit-reason")?.focus(), 0);
+    } else if (r.kind === "stale") setVs((x) => ({ ...x, busy: false, stale: r.stale }));
+    else setVs((x) => ({ ...x, busy: false, msg: r.message }));
+  }, [vs, online, zone, closeVisit, fresh]);
+  /** Reload latest (the typing dropped) or Keep my text: either way the next Save meets the latest revision. */
+  const takeLatestVisit = useCallback(
+    async (keepText: boolean) => {
+      setVs((x) => ({ ...x, busy: true }));
+      await fresh();
+      setVs((x) => ({ ...x, busy: false, stale: null, ...(keepText ? {} : { F: visitFields(), E: {}, msg: "" }) }));
+    },
+    [fresh],
+  );
+  const vMode = vs.mode;
+  useEffect(() => {
+    if (!vMode) return undefined;
+    syncModal(false);
+    setTimeout(() => document.getElementById("pg-visit-h")?.focus(), 0);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeVisit();
+      else if (e.key === "Tab") trapTab(e, false);
+    };
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      setTimeout(() => syncModal(false), 0);
+    };
+  }, [vMode, closeVisit]);
 
   // ---- Edit the customer (Owner): Save sends only what changed; a changed or added phone or email starts with no consent, and the line says so.
   const primaryOf = (h: NonNullable<typeof head>) => (h.contacts ?? []).find((x) => x.is_primary) ?? (h.contacts ?? [])[0] ?? null;
@@ -252,7 +313,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
     <div data-sh-words style={{ display: "contents" }}>
       <StatusLine text={status} />
       {Page(v)}
-      {host ? createPortal(<>{PageAfter(v)}</>, host) : null}
+      {host ? createPortal(<>{PageAfter(v)}{vs.mode ? <VisitDialog s={{ ...vs, mode: vs.mode }} zone={zone} offline={!online} close={closeVisit} set={(k, val) => setVs((x) => ({ ...x, F: { ...x.F, [k]: val }, E: { ...x.E, [k]: undefined }, msg: "" }))} save={() => void saveVisitNow()} reload={() => void takeLatestVisit(false)} keep={() => void takeLatestVisit(true)} /> : null}</>, host) : null}
     </div>
   );
 }

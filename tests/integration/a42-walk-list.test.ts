@@ -339,6 +339,38 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     for (const k of keys) expect(k, k).not.toMatch(/owner|mailing|contractor|phone|email/i);
   });
 
+  it("leaves the sample storm out of the walk list: the same spot on a real storm day still lists buildings", async () => {
+    const SAMPLE_DAY = "2026-06-20";
+    const REAL_DAY = "2026-06-21";
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query(
+        `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
+         values ('us-sd-sioux-falls', 'spc_daily', 'walk-sample-storm', 'hail', $1, 1.75, 'in', st_setsrid(st_makepoint($3, $2), 4326)::geography, true)`,
+        [`${SAMPLE_DAY}T22:00:00Z`, HAIL.lat, HAIL.lng],
+      );
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    await report("hail", 1.75, HAIL.lat, HAIL.lng, `${REAL_DAY}T22:00:00Z`);
+    const real = await get(w.ownerA, `day=${REAL_DAY}`);
+    expect(real.status, JSON.stringify(real.body)).toBe(200);
+    expect(real.body.rows.length).toBeGreaterThan(0); // the control
+    const sample = await get(w.ownerA, `day=${SAMPLE_DAY}`);
+    expect(sample.status, JSON.stringify(sample.body)).toBe(200);
+    expect(sample.body.rows).toEqual([]);
+    // The canvass selection near a storm day's reports leaves it out too.
+    const control = await w.request(w.ownerA, "GET", `/api/canvass/selection?stormDay=${REAL_DAY}&km=1`);
+    expect(control.status, JSON.stringify(control.body)).toBe(200);
+    expect(control.body.total).toBeGreaterThan(0);
+    const sel = await w.request(w.ownerA, "GET", `/api/canvass/selection?stormDay=${SAMPLE_DAY}&km=1`);
+    expect(sel.status, JSON.stringify(sel.body)).toBe(200);
+    expect(sel.body.total).toBe(0);
+  });
+
   it("takes stormDay on a territory only as a calendar day", async () => {
     const box = { west: -96.5, south: 43.4, east: -96.499, north: 43.401 };
     expect((await w.request(w.ownerA, "POST", "/api/territories", { name: "Bad day", ...box, stormDay: "2026-13-01" })).status).toBe(400);

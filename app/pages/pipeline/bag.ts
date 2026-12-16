@@ -16,6 +16,7 @@ import { Fragment, type ReactNode, createElement } from "react";
 import { type Bag, typedText } from "../../ui/runtime";
 import type { GroupCount } from "../../../server/dashboard-cards";
 import type { PipelineListBody, PipelineRow } from "../../../server/pipeline";
+import { SampleLabel } from "../../kit/SampleLabel";
 import { dateLine, whenText } from "../dashboard/bag";
 import { type InquiryIn, jobLeadRow, NO_PERSON_AVATAR, oppRow } from "./leads";
 import { groupOf, mayMoveFrom, mayRetire, STEP_COLOR } from "./moves";
@@ -216,6 +217,9 @@ const whoOf = (r: PipelineRow, i: PipelineInput): { who: string; ini: string } =
   return { who: i.roles?.get(r.accountableUserId) ?? "Assigned", ini: NONE };
 };
 
+/** Sample 2: a sample job's place carries the SAMPLE label; any other job's is unchanged. */
+const sampled = (r: { sample?: boolean }, n: ReactNode): ReactNode => (r.sample === true ? createElement(Fragment, null, createElement(SampleLabel), " ", n) : n);
+
 /** One row of the jobs list (legacy row()). A withheld amount shows nothing: not "unknown", not a zero. */
 function rowOf(r: PipelineRow, i: PipelineInput, today: string, origin: Origin = "open"): Bag {
   const addr = r.address ? (r.unit ? `${r.address}, ${r.unit}` : r.address) : "";
@@ -246,8 +250,8 @@ function rowOf(r: PipelineRow, i: PipelineInput, today: string, origin: Origin =
   const menu = !retired && (canMove || mayRetire(i.role));
   const open = i.rowMenu?.id === r.id;
   return {
-    id: r.jobNumber, addr, addrT: typedPlace(addr, cust, ""), cust, act: false, noAddr: !addr, where: "no address yet",
-    place: typedPlace(addr, cust, "No address yet"), when, go, sid: r.step, stage, money, hasMoney, next: nextShown,
+    id: r.jobNumber, addr, addrT: sampled(r, typedPlace(addr, cust, "")), cust, act: false, noAddr: !addr, where: "no address yet",
+    place: sampled(r, typedPlace(addr, cust, "No address yet")), when, go, sid: r.step, stage, money, hasMoney, next: nextShown,
     model: false, noModel: true, mid: r.jobNumber.replace(/^P-/, ""), alt: "",
     ini, avs: NEUTRAL_AVATAR, accWho: who,
     due, dueCls, canNext: false, noNext: !retired, live: !retired, nextAria: `Next action for ${r.jobNumber}: ${next}, due ${due}.`, nextGo: noop,
@@ -315,7 +319,7 @@ export function pipelineBag(i: PipelineInput): Bag {
         const addr = r.address ? (r.unit ? `${r.address}, ${r.unit}` : r.address) : "No address yet";
         const cust = r.customerWithheld ? "" : r.customer ?? "";
         const w = whoOf(r, i);
-        return jobLeadRow(r, { now: i.now, zone: i.timeZone, go: `/projects/${r.id}`, lead: typedPlace(r.address ? addr : "", cust, "No address yet"), acc: w.who, ini: w.ini, avs: NEUTRAL_AVATAR });
+        return jobLeadRow(r, { now: i.now, zone: i.timeZone, go: `/projects/${r.id}`, lead: sampled(r, typedPlace(r.address ? addr : "", cust, "No address yet")), acc: w.who, ini: w.ini, avs: NEUTRAL_AVATAR });
       })
     : [];
   const leadRows: Bag[] = oppOn ? (inquiries as InquiryIn[]).map((q) => oppRow(q, fileOf(q))) : leadJobs;

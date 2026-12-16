@@ -38,6 +38,7 @@ export const ACTIONS = [
   "company.configure",
   "signin.locks", // owner 9 (docs/briefs/owner9-sign-in-lockout.md): see the sign-in locks and clear them: Owner/Admin only. In no area and no extra, so no stored permission opens it (like studio.import)
   "area.manage", // A60a (docs/briefs/a60a-areas-foundation.md): create, edit, set the default and delete a service area: Owner/Admin only (fixed lock); every member reads the list with company.read
+  "sample.manage", // sample 2 (docs/briefs/sample2-missoula-job.md): add and remove the plainly labelled SAMPLE Missoula job: Owner/Admin only. In no area and no extra, so no stored permission opens it (like signin.locks)
   "member.read",
   "member.manage",
   "rates.read", // Carson's recorded labor and selling rates: money, never shown to Crew (FX02)

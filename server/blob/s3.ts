@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { PassThrough, type Readable } from "node:stream";
 
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, type S3Client as S3ClientType, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, type S3Client as S3ClientType, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { CONSTANTS } from "@rooftec/domain/server";
 
@@ -165,6 +165,11 @@ export function s3Store(options: S3StoreOptions): BlobStore {
         if (isMissing(error)) return null;
         throw error;
       }
+    },
+    async delete(key) {
+      const existed = (await this.size(key)) !== null;
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+      return existed;
     },
     stat,
     read: (key) => read(key),

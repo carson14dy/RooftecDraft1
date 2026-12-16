@@ -101,18 +101,20 @@ interface Job {
   point: { lat: number; lon: number } | null;
   /** The data region of the job's area (area.data_region_key); null when the job has no area or its area names none (the stored reads stay unscoped). */
   region: string | null;
+  /** The property is a sample (migration 310): it never joins to a real permit, by address or by point. */
+  sample: boolean;
 }
 
 async function jobOf(c: pg.PoolClient, projectId: string): Promise<Job> {
-  const { rows } = await c.query<{ id: string; job_number: number; status: string; address_line: string | null; city: string | null; state: string | null; lat: number | null; lon: number | null; region: string | null }>(
-    `select p.id, p.job_number, p.status, pr.address_line, pr.city, pr.state, st_y(pr.location::geometry) as lat, st_x(pr.location::geometry) as lon,
+  const { rows } = await c.query<{ id: string; job_number: number; status: string; address_line: string | null; city: string | null; state: string | null; lat: number | null; lon: number | null; region: string | null; sample: boolean }>(
+    `select p.id, p.job_number, p.status, pr.address_line, pr.city, pr.state, st_y(pr.location::geometry) as lat, st_x(pr.location::geometry) as lon, pr.sample,
             (select ar.data_region_key from area ar where ar.id = p.area_id) as region
        from project p join property pr on pr.id = p.property_id where p.id = $1`,
     [projectId],
   );
   const r = rows[0];
   if (!r) throw new HttpError(404, "not_found", "Not found.");
-  return { id: r.id, jobNumber: r.job_number, status: r.status, line: r.address_line, city: r.city, state: r.state, point: r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null, region: r.region };
+  return { id: r.id, jobNumber: r.job_number, status: r.status, line: r.address_line, city: r.city, state: r.state, point: r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null, region: r.region, sample: r.sample };
 }
 
 /**
@@ -299,6 +301,8 @@ async function lookup(c: pg.PoolClient, deps: CityDeps, secret: string, actor: A
   // A job whose data region has a permits source of its own (Missoula) has a permit source, whatever its city text; else the Sioux Falls address rule.
   const live = permitsSourceOf(job.region, deps.regions ?? PUBLIC_SOURCES);
   if (!hasPermitSource({ city: job.city, state: job.state }, live !== null)) return { state: "no_permit_source", message: NO_PERMIT_SOURCE, cityNote: null, ...empty };
+  // A sample property never joins to a real City permit, by address or by number: nothing stored is read and the City is not asked.
+  if (job.sample) return { state: "none", message: number === null ? NO_CITY_RECORD : NO_NUMBER_RECORD, cityNote: null, ...empty };
   const by: By | null = number !== null ? { number } : ((h) => (h ? { house: h, word: streetNameWord(job.line), ask: askOf(job.line) } : null))(houseNumber(job.line));
   if (by === null) return { state: "none", message: NO_CITY_RECORD, cityNote: null, ...empty };
   const readOn = now.toISOString().slice(0, 10);
@@ -521,7 +525,8 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
       return { body: { projectId, state: "no_permit_source", message: NO_PERMIT_SOURCE, permits: [], roofAge: null, roofAgeLine: null, ...provenance(null) } };
     }
     const house = houseNumber(job.line);
-    const stored = house ? await storedRows(c, { house, word: streetNameWord(job.line), ask: null }, job.region) : [];
+    // A sample property never joins to a real permit: no stored row is read for it.
+    const stored = house && !job.sample ? await storedRows(c, { house, word: streetNameWord(job.line), ask: null }, job.region) : [];
     const rows = stored.filter((r) => addressMatches(job.line, r.address));
     const judged = await judge(c, secret(), actor, job, null, rows.map((db) => ({ source: "stored" as const, db })), Date.now());
     // Every row at this address is history (a Cancelled one included); a row on another parcel or outside the City's extent never is.

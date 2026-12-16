@@ -1,6 +1,7 @@
 // The Index (A47): the one client of the engine's routes under /api/index (server/index-lists.ts, server/index-delete.ts). Plain async functions
 // over app/lib/api.ts (cookies, authorize() and View as apply); nothing is cached. A read that fails is "unavailable", never "none" (invariant 6).
 import { api, ApiError, newKey } from "../../lib/api";
+import { withSample } from "../../lib/include-sample";
 
 export const TABS = ["jobs", "customers", "properties", "documents", "photos", "warranties", "archive", "deleted"] as const;
 export type TabKey = (typeof TABS)[number];
@@ -101,7 +102,7 @@ export function restoreRetired(id: string, reason: string, revision: number) {
 
 /** The CSV of a tab, as the server writes it (Owner or Admin). Resolves with the bytes and the file's name. */
 export async function loadCsv(tab: TabKey, older = false): Promise<{ blob: Blob; file: string }> {
-  const res = await fetch(`/api/index/${tab}.csv${older ? "?older=true" : ""}`, { credentials: "same-origin" });
+  const res = await fetch(withSample(`/api/index/${tab}.csv${older ? "?older=true" : ""}`), { credentials: "same-origin" });
   if (!res.ok) throw new ApiError(res.status, "error", "The file could not be made. Nothing was saved.");
   return { blob: await res.blob(), file: `index-${tab}.csv` };
 }

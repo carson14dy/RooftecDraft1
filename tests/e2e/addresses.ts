@@ -79,6 +79,7 @@ export const SPECS = [
   "a60e-area-storms",
   "owner9-sign-in-lockout",
   "sample-walk-front",
+  "sample2-missoula-job",
 ] as const;
 
 export type Spec = (typeof SPECS)[number];

@@ -35,6 +35,12 @@
 // clear-sign-in-locks is the recovery from a sign-in lock (too many wrong passwords), free and on the server: with --email it clears that
 // email's lock and every address lock; without it, every lock. It needs no account, since a lock can sit on any typed email.
 //
+//   node server/cli.js sample-add --email owner@example.org [--source-dir fixtures/sample-missoula/house]
+//   node server/cli.js sample-remove --email owner@example.org
+// sample-add makes the plainly labelled SAMPLE Missoula job (409 Woodford St, made-up people) through the app's own API as that Owner/Admin: the same
+// as Settings, Add sample job. It needs the Missoula, MT service area. Run twice it adds nothing. sample-remove deletes every sample record and file and
+// nothing else. Both print the result as JSON; the email must be an Owner or an Admin (a short-lived session is made for them and deleted after).
+//
 // Every command runs as the database owner (DATABASE_URL). The CLI never reads ROOFTEC_DB_LOGIN_SECRET: only the
 // server sets and uses the runtime logins (server/db-logins.ts).
 const [command, ...rest] = process.argv.slice(2);
@@ -43,7 +49,7 @@ const flag = (name) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 
-const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "clear-sign-in-locks", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import"];
+const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "clear-sign-in-locks", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import", "sample-add", "sample-remove"];
 
 async function load() {
   if (process.env.NODE_ENV === "production") return import("../build/server/index.js");
@@ -92,6 +98,19 @@ try {
     }
     const out = await mod.importBuildings(release, (line) => console.log(line));
     console.log(`buildings: ${out.stored} stored, ${out.refused} refused, ${out.gone} no longer in the source`);
+  } else if (command === "sample-add" || command === "sample-remove") {
+    const email = flag("email");
+    if (!email) {
+      console.error(`${command} needs --email (an Owner or Admin)`);
+      process.exit(2);
+    }
+    try {
+      const out = await mod.sampleJobCommand({ action: command === "sample-add" ? "add" : "remove", email, sourceDir: flag("source-dir") });
+      console.log(JSON.stringify(out, null, 2));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
   } else if (command === "storms-import") {
     const years = (flag("years") ?? "").split(",").filter(Boolean).map(Number);
     const sources = (flag("sources") ?? "spc_daily,mesh").split(",");

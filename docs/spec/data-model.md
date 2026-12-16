@@ -339,6 +339,14 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
 - **`assign_area_region(...)`** (migration 254, security definer): an area's data region on create, or on update while it has none. An existing region of the same state whose box holds the area's centre (smallest box first), else a new `us-<st>-<slug>` region with a generic name, the area's zone and the area's box cut to at most 3° by 3° around its centre. `data_region` is otherwise written only by migrations.
 - **StormImportRun (`storm_import_run`)** (migration 255): company table, forced RLS, append-only apart from its own finish. Region key, who started it, day range, sources, state (running, done, failed), counts (reports stored, radar days stored, source-days unavailable), failure text. One running row per company and region.
 
+### Sample records (sample 2, migration 310, 2026-12-15)
+
+- `sample boolean not null default false` on `project`, `property`, `contact` and `storm_report`. Set only at insert, from the transaction-local setting `rooftec_sample.add`; the API sets it only for the Owner/Admin's request that carries `x-rooftec-sample: add` (the Add sample job action). A BEFORE UPDATE trigger refuses any change, so a real record never becomes a sample.
+- A sample project takes its job number from 90001 upward (one more than the company's highest sample number), so `job_counter` and the real numbering are untouched.
+- Every other sample record is a sample because it hangs off a sample root by foreign key (or by `evidence`/`notification` subject or `index_action.project_id`, which have none).
+- `sample_purge()`: SECURITY DEFINER, executable by `rooftec_app` only, the one way sample records are deleted; it refuses (RT409 `sample_purge_refused`) when the set reaches or points at a real root record. `append_only()` and the immutability guards allow a DELETE only inside it.
+- Send guard: a `delivery`, `signed_link` or `review_request` for a sample project is refused (RT409 `sample_no_send`).
+
 ## Open items
 
 | # | Item | Settled in | Owner |

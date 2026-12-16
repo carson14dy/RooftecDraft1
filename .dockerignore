@@ -8,7 +8,10 @@ coverage
 playwright-report
 test-results
 docs
-fixtures
+fixtures/*
+!fixtures/sample-missoula/
+fixtures/sample-missoula/*
+!fixtures/sample-missoula/house/
 tests
 infra
 deploy

@@ -66,8 +66,8 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
   const owner = actor.role === "owner_admin";
   const gc = actor.role === "general_contractor";
   const seeAmounts = mayReadJobAmounts(actor.role, f.own, can(actor, "amounts.read"), actor.stored?.roleChanges?.amounts === "none");
-  const { rows: pr } = await c.query<{ property_id: string; accountable_user_id: string | null; next_action: string | null; next_action_due: string | null }>(
-    "select property_id, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due from project where id = $1",
+  const { rows: pr } = await c.query<{ property_id: string; accountable_user_id: string | null; next_action: string | null; next_action_due: string | null; sample: boolean }>(
+    "select property_id, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, sample from project where id = $1",
     [projectId],
   );
   const project = pr[0];
@@ -242,6 +242,8 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
     canOpenPhotos: can(actor, "photo.read"),
     // canListPhotos: GET /projects/:id/photos (Carson, 2026-12-10): photo.read holders, the Project manager on every job, Sales on a job they own. No original, no upload.
     canListPhotos: mayListPhotos(actor, f.own),
+    // A SAMPLE job (migration 310): the screens label it.
+    sample: project.sample,
   };
 }
 

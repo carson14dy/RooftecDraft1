@@ -70,8 +70,8 @@ const BOARDS: Board[] = [
     // A29 re-pin (2026-12-10): the offline banner and contact-log as-of lines, the stale-edit alert (every copy, one key) and the storm card's
     // three runs. The as-of lines and the alert are hidden in the sample; the storm runs show. ".pg-stl li/b" are plain rules (no span/*).
     file: "Project-Lead",
-    holes: ["pgAsOfText", "pgLogAsOfText", "pgStaleText", "pgStHitB", "pgStHitT", "pgStRadarT"],
-    lone: ["Hail reported 1.4 km away on Fri Nov 13", " · 1.25 in reported · early report", "Radar estimate above zero at this spot on Nov 13: any size, even a trace. "],
+    holes: ["pgAsOfText", "pgLogAsOfText", "pgStaleText", "pgStHitB", "pgStHitT", "pgStRadarT", "pgSpNote"],
+    lone: ["Times are Central. Business minutes count Mon to Fri 8:00 to 5:30 and Sat 9:00 to 5:00.", "Hail reported 1.4 km away on Fri Nov 13", " · 1.25 in reported · early report", "Radar estimate above zero at this spot on Nov 13: any size, even a trace. "],
   },
   {
     // A31a R re-pin (coordinator, 2026-12-10): the sample job's street, name and job number, the preparer's and the setter's names, the "As of" time and the

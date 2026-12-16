@@ -178,14 +178,14 @@ export async function startWatch(c: pg.PoolClient, propertyId: string): Promise<
   return { id, started: true };
 }
 
-/** Stops a watch. The events stay: a stop is one more row. */
+/** Stops a watch. The events stay: a stop is one more row. A watch that is not on stays as it is and answers the same success. */
 export async function stopWatch(c: pg.PoolClient, watchedId: string, reason: string | null): Promise<void> {
   if (!UUID.test(watchedId)) throw new HttpError(404, "not_found", "Not found.");
   const found = await c.query("select id from watched_address where id = $1", [watchedId]);
   if (!found.rows[0]) throw new HttpError(404, "not_found", "Not found.");
   await c.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [watchedId]);
   const head = await c.query<{ kind: string }>("select kind from watched_address_event where watched_address_id = $1 order by seq desc limit 1", [watchedId]);
-  if (head.rows[0]?.kind !== "started") throw new HttpError(409, "not_watching", "This address is not being watched.");
+  if (head.rows[0]?.kind !== "started") return; // Gates 3: nothing is wrong when the watch is already off; the answer is the same success and no stop row is written
   await c.query("insert into watched_address_event (company_id, watched_address_id, kind, reason) values (app_company_id(), $1, 'stopped', $2)", [watchedId, reason]);
 }
 

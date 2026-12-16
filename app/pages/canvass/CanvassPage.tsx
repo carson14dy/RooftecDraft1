@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 
+import { acknowledgeRequired } from "../../lib/acknowledge";
 import { useViewer } from "../../lib/viewer";
 import { useOffice } from "../../shell/office-context";
 import { Page, PageAfter } from "../../ui/generated/_pages/Canvass";
@@ -71,6 +72,8 @@ export function CanvassPage() {
   const patch = useCallback((p: Partial<CanvassState> | ((s: CanvassState) => Partial<CanvassState>)) => setSt((s) => ({ ...s, ...(typeof p === "function" ? p(s) : p) })), []);
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
   const [credits, setCredits] = useState<CreditLine[]>([]);
+  // Gates 3: Not visited over a recorded door is answered with a warning; the second tap on it sends the acknowledgement.
+  const [nvWarn, setNvWarn] = useState<{ id: string; text: string; fingerprints: string[] } | null>(null);
   const [note, setNote] = useState("");
   const [noteErr, setNoteErr] = useState("");
   const [dnk, setDnk] = useState<{ chosen: DnkReason | null; err: string }>({ chosen: null, err: "" });
@@ -233,8 +236,21 @@ export function CanvassPage() {
   const values = canvassValues(viewer, data, state, actions, office);
   const drawerValues: Bag | null = buildingId === null ? null : drawerBag({
     buildingId, role: viewer.role, timeZone, canvass: data.building, drawer, row: rowOf(buildingId), note, noteErr, busy: st.busy,
+    nvWarn: nvWarn?.id === buildingId ? nvWarn.text : null,
     act: {
-      record: (status) => { void actions.recordResult(buildingId, status); },
+      record: (status) => {
+        const acknowledge = status === "not_visited" && nvWarn?.id === buildingId ? nvWarn.fingerprints : [];
+        void run(async () => {
+          try {
+            await writes.recordResult(buildingId, status, undefined, acknowledge);
+            setNvWarn(null);
+          } catch (e) {
+            const list = acknowledgeRequired(e);
+            if (list && status === "not_visited") setNvWarn({ id: buildingId, text: String((e as Error).message), fingerprints: list.filter((x) => !x.acknowledged).map((x) => x.fingerprint) });
+            throw e;
+          }
+        }, S("Door result saved."));
+      },
       openDnk: () => { setDnk({ chosen: null, err: "" }); m.open("P-100", typeof document !== "undefined" ? document.activeElement : null); },
       setNote: (t) => { setNote(t); setNoteErr(""); },
       saveNote: (t) => { void actions.addNote(buildingId, t); },

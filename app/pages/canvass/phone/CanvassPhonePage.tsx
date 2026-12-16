@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { createIndexedDbCanvassStore, type CanvassStore, type HeldItem, type OutboxItem, pickDoors, type StoredDoors } from "../../../lib/canvass-store";
-import { enqueue, sync } from "../../../lib/canvass-sync";
+import { dnkWithoutReasonFingerprint, enqueue, notVisitedFingerprint, sync } from "../../../lib/canvass-sync";
 import { registerServiceWorker, saveCanvassShell } from "../../../lib/offline";
 import { shellHref } from "../../../shell/links";
 import { forgetChangedWords, useShellWords } from "../../../shell/words";
@@ -23,7 +23,7 @@ import { dnkBag, directionsUrl, leadTarget, noteProblem, shortId } from "../../s
 import { refusalWords } from "../client";
 import type { DnkReason } from "../types";
 import { endSession, fetchDoor, fetchPhone, postDoorNote, sendEvent } from "./client";
-import { firstOpenDoor, nextDoorId, phoneDoors, phoneValues, syncNotice, type PhoneInput, type ReadState } from "./values";
+import { DNK_NO_REASON_WARNING, firstOpenDoor, NOT_VISITED_WARNING, nextDoorId, phoneDoors, phoneValues, syncNotice, type PhoneInput, type ReadState } from "./values";
 
 const S = (text: string, ...values: Array<string | number>): string => text.replace(/\{(\d)\}/g, (_m, i: string) => String(values[Number(i) - 1] ?? "unknown"));
 const SIGN_OUT_ITEM = '[data-sh-pop="PG-PROF"] a[role="menuitem"]';
@@ -66,7 +66,8 @@ export function CanvassPhonePage() {
   const [leadOffer, setLeadOffer] = useState<ReadonlySet<string>>(new Set());
   const [askId, setAskId] = useState<string | null>(null);
   const [popup, setPopup] = useState<Popup>(null);
-  const [dnk, setDnk] = useState<{ chosen: DnkReason | null; err: string }>({ chosen: null, err: "" });
+  const [nvAsk, setNvAsk] = useState<string | null>(null);
+  const [dnk, setDnk] = useState<{ chosen: DnkReason | null; err: string; armed?: boolean }>({ chosen: null, err: "" });
   const [toast, setToast] = useState("");
   const [who, setWho] = useState<Who | null>(null);
 
@@ -384,6 +385,7 @@ export function CanvassPhonePage() {
   const pick = useCallback((id: string) => {
     setSelectedId(id);
     setNoteErr("");
+    setNvAsk(null);
     requestAnimationFrame(() => document.getElementById("pg-door-h")?.focus());
   }, []);
 
@@ -392,9 +394,22 @@ export function CanvassPhonePage() {
     const mid = live.current.stored?.me.membershipId;
     if (!s || !mid) return S("This phone could not open its storage. A door result cannot be saved here.");
     const nextId = nextDoorId(phoneDoors(live.current.stored, mineOut, mineHeld, sent, sending, liveAt), id);
+    // Gates 3: Not visited over a recorded door warns first; the second tap is the Acknowledge, and its fingerprint goes with the queued write.
+    let acknowledge: string[] = [];
+    const from = phoneDoors(live.current.stored, mineOut, mineHeld, sent, sending, liveAt).find((d) => d.id === id)?.status ?? null;
+    if (status === "not_visited" && from !== null && from !== "not_visited") {
+      if (nvAsk !== id) {
+        setNvAsk(id);
+        return S(NOT_VISITED_WARNING);
+      }
+      acknowledge = [await notVisitedFingerprint(id, from)];
+      setNvAsk(null);
+    }
+    // Gates 3: a Do not knock with no reason was warned about in the sheet (second press = Acknowledge); its fingerprint goes with the queued write.
+    if (status === "do_not_knock" && !reason) acknowledge = [await dnkWithoutReasonFingerprint(id)];
     let r;
     try {
-      r = await enqueue(s, { membershipId: mid, buildingId: id, status, dnkReason: reason ?? null });
+      r = await enqueue(s, { membershipId: mid, buildingId: id, status, dnkReason: reason ?? null, acknowledge });
     } catch {
       setStoreOpen(false);
       return S("This phone could not open its storage. A door result cannot be saved here.");
@@ -406,7 +421,7 @@ export function CanvassPhonePage() {
     say(status === "do_not_knock" ? S("Do not knock saved on {1}, on this phone.", shortId(id)) : S("Saved on {1}, on this phone.", shortId(id)));
     void syncNow();
     return null;
-  }, [mineOut, mineHeld, sent, sending, liveAt, reload, pick, say, syncNow]);
+  }, [mineOut, mineHeld, sent, sending, liveAt, reload, pick, say, syncNow, nvAsk]);
 
   const saveNote = useCallback(async (id: string) => {
     if (noteBusy.current || !live.current.online) return;
@@ -434,7 +449,7 @@ export function CanvassPhonePage() {
 
   const input: PhoneInput = {
     mounted, stored, read, online, storeOpen, outbox, held, sent, liveAt, sending, needsSignIn, banOpen,
-    selectedId: curId, detail, note: curId ? notes[curId] ?? "" : "", noteErr, leadOffer, askId, now,
+    selectedId: curId, detail, note: curId ? notes[curId] ?? "" : "", noteErr, leadOffer, askId, nvAsk, now,
     act: {
       toggleBan: () => setBanOpen((b) => !b),
       tryAgain: () => {
@@ -510,6 +525,12 @@ export function CanvassPhonePage() {
           label: String((values.pgD as Bag).label ?? ""),
           pick: (reason) => setDnk({ chosen: reason, err: "" }),
           fail: (message) => setDnk((d) => ({ ...d, err: message })),
+          noReason: {
+            warned: dnk.armed === true,
+            text: S(DNK_NO_REASON_WARNING),
+            arm: () => setDnk((d) => ({ ...d, armed: true })),
+            save: () => { void record(cur.id, "do_not_knock").then((refusal) => { if (refusal) setDnk((d) => ({ ...d, err: refusal })); else closePopup(); }); },
+          },
           save: (reason) => {
             void record(cur.id, "do_not_knock", reason).then((refusal) => {
               if (refusal) setDnk((d) => ({ ...d, err: refusal }));

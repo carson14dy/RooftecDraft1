@@ -30,6 +30,7 @@ import { isUuid } from "../db";
 import { type Handler, idParam } from "../http";
 import { sha256Hex } from "../quote-pdf";
 import { idempotency, printable } from "../quotes";
+import { requireAcknowledged } from "../warnings";
 import { registerPhoneRoutes } from "./phone";
 import { isCalendarDay, registerWalkListRoutes } from "./walk-list";
 
@@ -337,19 +338,36 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     // A42a-1: the reason joins the fingerprint only when given, so a retry of an event sent before migration 152 (no reason) still replays.
     const requestSha256 = sha256Hex(canonicalJson({ buildingId, kind, status, ...(dnkReason === null ? {} : { dnkReason }), note, assignedTo, ...(observed.sent === null ? {} : { observedAt: observed.sent }) }));
     if (await priorEvent(c, key, requestSha256)) return { status: 200, body: { replayed: true, canvass: await buildingCanvass(c, buildingId) } };
-    if (dnkReasonMissing) {
-      throw new HttpError(400, "dnk_reason_required", `dnkReason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`);
-    }
     const exists = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    if (dnkReasonMissing) {
+      // Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): a Do not knock with no reason warns and goes through once acknowledged.
+      // dnk_reason stays null (its CHECK is unchanged); the guard (migration 364) lets the null through for this acknowledged warning.
+      await requireAcknowledged(
+        c,
+        { table: "building_index", id: buildingId, projectId: null },
+        [{ key: "canvass.dnk_without_reason", text: `Do not knock is recorded with a reason (${DNK_REASONS.map((r) => r.words).join(" or ")}) and none was given. The reason will show as not recorded.`, values: {} }],
+        b,
+      );
+    }
     if (status !== null) {
       // The domain's words first; the database's guard (migration 024) holds the same rules under a lock.
       const cur = await c.query<{ status: CanvassStatus }>(
         "select status from canvass_event where building_id = $1 and kind = 'status' order by seq desc limit 1",
         [buildingId],
       );
-      const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile, dnkReason);
+      const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile, dnkReason ?? (dnkReasonMissing ? DNK_REASONS[0]!.key : null)); // a missing reason was warned about above
       if (!check.ok) throw new HttpError(409, check.code, check.message);
+      // Gates 3: "Not visited" over a recorded door warns and goes through once acknowledged (the subject is the building; the facts are the two statuses).
+      const from = cur.rows[0]?.status ?? null;
+      if (status === "not_visited" && from !== null && from !== "not_visited") {
+        await requireAcknowledged(
+          c,
+          { table: "building_index", id: buildingId, projectId: null },
+          [{ key: "canvass.not_visited_after_recorded", text: "Not visited is for a door that has no result yet: this door already has a recorded result, and this replaces it as the door's latest status.", values: { from, to: "not_visited" } }],
+          b,
+        );
+      }
     }
     await c.query(
       `insert into canvass_event (company_id, building_id, kind, status, dnk_reason, note, assigned_to, idempotency_key, request_sha256, actor, observed_at)
@@ -434,7 +452,15 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     );
     const t = cur.rows[0];
     if (!t) throw new HttpError(404, "not_found", "Not found.");
-    if (t.retired_at) throw new HttpError(409, "territory_retired", "A retired territory stays as it was.");
+    // Gates 3: editing a retired territory warns and goes through once acknowledged (the guard, migration 364, reads the same press).
+    if (t.retired_at) {
+      await requireAcknowledged(
+        c,
+        { table: "territory", id, projectId: null },
+        [{ key: "canvass.edit_retired_territory", text: "This territory is retired, and a retired territory is meant to stay as it was. This change edits it anyway.", values: { revision: t.revision } }],
+        b,
+      );
+    }
     if (t.revision !== b.revision) throw new HttpError(409, "stale_revision", `This territory changed since you read it; it is now at revision ${t.revision}.`);
     const name = b.name === undefined ? t.name : typeof b.name === "string" && b.name.trim() && b.name.trim().length <= 80 ? printable(b.name.trim(), "name") : null;
     if (name === null) throw new HttpError(400, "invalid", "name is 1 to 80 characters.");

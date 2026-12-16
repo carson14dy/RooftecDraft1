@@ -30,6 +30,7 @@ export const SPECS = [
   "a36b-change-orders",
   "a36b-hidden-apply",
   "a37-closeout",
+  "sample-walk-back",
   "a4-office-links",
   "a41-maps",
   "a42-canvass",

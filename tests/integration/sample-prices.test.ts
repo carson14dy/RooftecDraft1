@@ -99,7 +99,10 @@ describe.skipIf(!hasDatabase)("sample 2c: SAMPLE prices on sample jobs only", ()
     expect(cost.view.draft.labor.total.known).toBe(true);
     expect(cost.view.draft.takeoff.lines).toHaveLength(9);
     for (const l of cost.view.draft.takeoff.lines) expect([l.key, l.extended.known, l.provenance.constantsVersion]).toEqual([l.key, true, SAMPLE_SETTINGS_VERSION]);
-    expect(cost.warnings.map((x: { code: string }) => x.code)).not.toEqual(expect.arrayContaining(["margin-unset", "overhead-unset", "waste-unset", "price-missing", "price-unavailable", "floor-not-checked", "excise-unset"]));
+    const codes = cost.warnings.map((x: { code: string }) => x.code);
+    for (const c of ["margin-unset", "overhead-unset", "waste-unset", "price-missing", "price-unavailable", "floor-not-checked"]) expect(codes, c).not.toContain(c);
+    // MNY-4 / MTR-4 (excise, Montana tax) are unset even for a sample: no tax value is invented. The total stays known; the excise line stays unknown.
+    expect(codes).toContain("excise-unset");
     const row = (await q<{ constants_version: string }>("select constants_version from estimate_version where id = $1", [sampleVersion]))[0]!;
     expect(row.constants_version).toBe(SAMPLE_SETTINGS_VERSION);
     // Every pinned price row is a sample row of this job's book.

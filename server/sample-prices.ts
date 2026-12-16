@@ -19,7 +19,7 @@ export const SAMPLE_PRICE_SOURCE = "SAMPLE price (made up, not a supplier price)
 /**
  * The complete engine settings of a sample job. Self-contained: it ignores Carson's set lines (LAB-1, PRC-1, PRC-2, ...), a company's typed
  * values and its custom prices. Written as a literal (not through settingsFromConstants), so a set line cannot throw and no reader of the
- * constants page is involved. MNY-4 (excise) is made up here too. PRC-10 (hidden-condition unit prices) and CLK-11 (escalation) have no engine shape yet (EngineSettings types
+ * constants page is involved. MNY-4 (excise) and MTR-4 (Montana tax) stay unset, as on a real Missoula job: no tax value is invented, even as a sample. PRC-10 (hidden-condition unit prices) and CLK-11 (escalation) have no engine shape yet (EngineSettings types
  * them as null), so they stay null here as they do for a real job; the draft names them as a warning, never as an unknown total.
  */
 export function sampleEngineSettings(): EngineSettings {
@@ -45,7 +45,7 @@ export function sampleEngineSettings(): EngineSettings {
     margin: percent("20"),
     marginFloor: percent("10"),
     overheadOverrideMax: percent("15"),
-    excise: { rate: percent("3"), includeInBase: false }, // a made-up excise rate (MNY-4 is unset for a real job)
+    excise: null, // MNY-4 / MTR-4: unset, exactly as for a real Missoula job (the quote reads "Taxes and the contractor's excise: pending CPA review")
     priceHoldDays: 30n,
     escalationRule: null,
     hiddenConditions: null,

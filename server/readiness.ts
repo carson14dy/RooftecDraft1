@@ -8,10 +8,9 @@ import {
   type ReadinessFact,
   type ReadinessInput,
   signoffAllowed,
+  signoffPlan,
   staleLines,
 } from "@rooftec/domain";
-// A relative import: the new split is in this worktree's domain package, and the workspace link resolves to the main checkout.
-import { signoffPlan } from "../packages/domain/src/readiness";
 import type express from "express";
 import type pg from "pg";
 

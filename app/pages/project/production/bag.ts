@@ -13,8 +13,7 @@ import { kitLive } from "../../../shell/kit-text";
 import type { Bag } from "../../../ui/runtime";
 import { headSourceWord } from "../overview/data";
 import { gcMayWrite, mayDoAction } from "../access";
-// A relative import: the sign-off split is in this worktree's domain package, and the workspace link resolves to the main checkout.
-import { SIGNOFF_WARNING_CODES } from "../../../../packages/domain/src/readiness";
+import { SIGNOFF_WARNING_CODES } from "@rooftec/domain";
 import { applySheets, impactTiles } from "./co-apply";
 import { changeOrders, money, signed } from "./co-bag";
 import type { DecisionView, EntryView, FactView, PageData, ProposalView, ReadinessBody, WorkOrderView } from "./data";

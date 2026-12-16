@@ -92,10 +92,10 @@ describe.skipIf(!hasDatabase)("A35a: the page's schedule bodies against the sche
         expect(back.body.entry).toMatchObject({ startsOn: day, status: "tentative", rescheduleReason: "weather" });
       });
 
-      it("Confirm: the same dates and crew, confirmed with how, no reason: 201 on a tentative head; warned without the note (Gates 3)", async () => {
+      it("Confirm: the same dates and crew, confirmed with how, no reason: 201 on a tentative head; refused without the note", async () => {
         const j = await job(m(), "tentative");
         const bare = await post(m(), j.projectId, { ...confirmBody(key("cf"), headOf(j.entry)!, "x", null), confirmationNote: undefined });
-        expect([bare.status, bare.body.error, bare.body.warnings[0].key]).toEqual([409, "acknowledge_required", "schedule.confirmation_note_missing"]);
+        expect(bare.status).toBe(400);
         const ok = await post(m(), j.projectId, confirmBody(key("cf"), headOf(j.entry)!, "Called the yard", null));
         expect(ok.status, JSON.stringify(ok.body)).toBe(201);
         expect(ok.body.entry).toMatchObject({ status: "confirmed", confirmationNote: "Called the yard", rescheduleReason: null });

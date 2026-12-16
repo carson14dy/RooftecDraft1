@@ -69,13 +69,10 @@ describe("schedule entries (PG-78 and the move sheet)", () => {
     expect(calls).toEqual([{ method: "POST", path: path("/schedule-entries"), body: { idempotencyKey: "key-12345678", kind: "install", expectedHeadEntryId: null, startsOn: "2026-12-18", endsOn: "2026-12-18", status: "tentative" } }]);
   });
 
-  it("a confirmed first entry with no note is sent as it is: the server's warning asks, not the page", async () => {
+  it("a confirmed first entry needs how it was confirmed, and says so before any call", async () => {
     answer(201, {});
     const d = data({ schedule: { entries: [], heads: { install: null, delivery: null } } });
-    expect(await runSave(env({ sheet: "ent", mode: "add", f: { kind: "install", day: "Dec 18", stat: "confirmed" } }, { data: d }))).toMatchObject({ done: true });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.body).not.toHaveProperty("confirmationNote");
-    calls.length = 0;
+    expect(await runSave(env({ sheet: "ent", mode: "add", f: { kind: "install", day: "Dec 18", stat: "confirmed" } }, { data: d }))).toMatchObject({ done: false, err: { note: expect.any(String) } });
     expect(await runSave(env({ sheet: "ent", mode: "add", f: { kind: "", day: "Dec 18", stat: "tentative" } }, { data: d }))).toMatchObject({ done: false, err: { kind: expect.any(String) } });
     expect(await runSave(env({ sheet: "ent", mode: "add", f: { kind: "install", day: "soon", stat: "tentative" } }, { data: d }))).toMatchObject({ done: false, err: { day: expect.any(String) } });
     expect(await runSave(env({ sheet: "ent", mode: "add", f: { kind: "install", day: "Dec 18", time: "9 to 11", stat: "tentative" } }, { data: d }))).toMatchObject({ done: false, err: { time: expect.any(String) } });
@@ -89,10 +86,8 @@ describe("schedule entries (PG-78 and the move sheet)", () => {
       method: "POST", path: path("/schedule-entries"),
       body: { idempotencyKey: "key-12345678", kind: "install", expectedHeadEntryId: "e1", startsOn: "2026-12-14", endsOn: "2026-12-15", status: "confirmed", crewMemberId: "cm1", confirmationNote: "Customer agreed by phone" },
     }]);
-    // a blank note goes to the server, which warns (Gates 3)
-    await runSave(env({ sheet: "ent", mode: "confirm", entId: "e1", f: { note: " " } }));
-    expect(calls).toHaveLength(2);
-    expect(calls[1]!.body).not.toHaveProperty("confirmationNote");
+    expect(await runSave(env({ sheet: "ent", mode: "confirm", entId: "e1", f: { note: " " } }))).toMatchObject({ done: false, err: { note: expect.any(String) } });
+    expect(calls).toHaveLength(1);
   });
 
   it("an acknowledge_required answer comes back as warnings, and the same request is sent again with the fingerprint", async () => {

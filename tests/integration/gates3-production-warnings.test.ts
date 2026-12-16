@@ -9,8 +9,8 @@ import { asMember, executedAgreement, paymentsWorld } from "./payment-sql-helper
 import { today } from "./payment-api-helpers";
 import { key } from "./quote-helpers";
 
-// Gates 3, production (migration 368; docs/spec/acknowledge.md): a work day before execution, a second open proposal, an inactive crew member,
-// a missing note or reason, "No permit needed" without a reason and a site review on a cancelled install entry warn and go through once
+// Gates 3, production (migration 368; docs/spec/acknowledge.md): a second open proposal, an inactive crew member,
+// a missing reason, "No permit needed" without a reason and a site review on a cancelled install entry warn and go through once
 // acknowledged. The database guards repeat the rules and pass only when the press is on record. Every value is synthetic.
 
 type Row = Record<string, unknown>;
@@ -63,19 +63,6 @@ describe.skipIf(!hasDatabase)("gates 3: production warnings", () => {
   afterAll(async () => w?.close());
 
   describe("schedule entries (routes)", () => {
-    it("a confirmed date with no note warns, writes nothing, then stores 'No note given (warning acknowledged).'", async () => {
-      const pid = await fresh();
-      const k = key("entry");
-      const r = await entry(pid, { idempotencyKey: k, status: "confirmed" });
-      expect([r.status, r.body.error, keysOf(r.body)]).toEqual([409, "acknowledge_required", ["schedule.confirmation_note_missing"]]);
-      expect(await entries(pid)).toBe(0);
-      const ok = await entry(pid, { idempotencyKey: k, status: "confirmed", acknowledge: ackOf(r.body) });
-      expect([ok.status, ok.body.entry.confirmationNote]).toEqual([201, "No note given (warning acknowledged)."]);
-      expect(await acks(pid, "schedule.confirmation_note_missing")).toBe(1);
-      const hist = await w.request(w.ownerA, "GET", url(pid, "history"));
-      expect(hist.body.history.some((h: { record: string }) => h.record.startsWith("Warning acknowledged"))).toBe(true);
-    });
-
     it("a move or cancellation with no reason warns, then is kept with no reason and the press on record", async () => {
       const pid = await fresh();
       expect((await entry(pid)).status).toBe(201);
@@ -134,46 +121,32 @@ describe.skipIf(!hasDatabase)("gates 3: production warnings", () => {
   });
 
   describe("work days and work orders before the agreement is executed", () => {
-    it("a work day before execution: the proposal and its acceptance each warn, the day is then written on the latest agreement; the database guard repeats the rule", async () => {
+    it("a work day before execution is still refused (it feeds the lien ledger): the proposal answers 409 not_executed, and the database guard raises it even with a press on record", async () => {
       const gc = await w.addMember(w.companyA, "general_contractor", "gc-g3@company-a.test");
       const r = await readyToExecute(w);
       const pid = r.projectId;
       expect((await w.request(w.ownerA, "POST", url(pid, "gc-assignment"), { membershipId: gc.membershipId })).status).toBe(201);
       const day = await today(w);
-      const propose = (over: Record<string, unknown> = {}) => w.request(gc, "POST", url(pid, "work-day-proposals"), { idempotencyKey: "g3-propose-before-exec", day, ...over });
-      const first = await propose();
-
-      expect([first.status, first.body.error, keysOf(first.body)]).toEqual([409, "acknowledge_required", ["workday.before_execution"]]);
-      const made = await propose({ acknowledge: ackOf(first.body) });
-      expect(made.status, JSON.stringify(made.body)).toBe(201);
-      const decide = (over: Record<string, unknown> = {}) =>
-        w.request(w.ownerA, "POST", `/api/work-day-proposals/${made.body.proposal.id}/decision`, { idempotencyKey: "g3-accept-before-exec", decision: "accepted", ...over });
-      // the same facts are not asked twice: the press at the proposal covers the acceptance on this job
-      const accepted = await decide();
-      expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
-      expect(accepted.body.proposal.workDayId).not.toBeNull();
-      expect((await w.pool.query("select agreement_id from work_day where id = $1", [accepted.body.proposal.workDayId])).rows[0].agreement_id).toBe(r.agreement.id);
-      // the database guard (work_day_guard, 368): the same rule, passed only with the press on record
-      const other = await readyToExecute(w);
-      const wd = { agreement_id: other.agreement.id, party: "contractor", work_day: day, kind: "work", entered_by: w.ownerA.userId, entered_xact: 0 };
+      const first = await w.request(gc, "POST", url(pid, "work-day-proposals"), { idempotencyKey: "g3-propose-before-exec", day });
+      expect([first.status, first.body.error]).toEqual([409, "not_executed"]);
+      expect((await w.pool.query("select count(*)::int as n from work_day_proposal where project_id = $1", [pid])).rows[0].n).toBe(0);
+      const wd = { agreement_id: r.agreement.id, party: "contractor", work_day: day, kind: "work", entered_by: w.ownerA.userId, entered_xact: 0 };
       expect(await tryRaw("work_day", wd)).toMatch(/^RT409: not_executed:/);
-      await press(other.projectId, "workday.before_execution");
-      expect(await tryRaw("work_day", wd)).toBe("no error");
+      await press(pid, "workday.before_execution");
+      expect(await tryRaw("work_day", wd)).toMatch(/^RT409: not_executed:/);
     });
 
     it("a second open work-day proposal warns, and is then written beside the first", async () => {
       const gc = await w.addMember(w.companyA, "general_contractor", "gc-g3b@company-a.test");
-      const r = await readyToExecute(w);
+      const r = await executedAgreement(w);
       const pid = r.projectId;
       expect((await w.request(w.ownerA, "POST", url(pid, "gc-assignment"), { membershipId: gc.membershipId })).status).toBe(201);
       const day = await today(w);
       const propose = (k: string, over: Record<string, unknown> = {}) => w.request(gc, "POST", url(pid, "work-day-proposals"), { idempotencyKey: k, day, ...over });
-      const before = await propose("g3-open-one");
-      expect((await propose("g3-open-one", { acknowledge: ackOf(before.body) })).status).toBe(201);
+      expect((await propose("g3-open-one")).status).toBe(201);
       const second = await propose("g3-open-two");
       expect([second.status, second.body.error]).toEqual([409, "acknowledge_required"]);
-      // the earlier press is shown as acknowledged; only the second-proposal warning is pending
-      expect(second.body.warnings.filter((x: { acknowledged: unknown }) => !x.acknowledged).map((x: { key: string }) => x.key)).toEqual(["workday.second_open_proposal"]);
+      expect(keysOf(second.body)).toEqual(["workday.second_open_proposal"]);
       expect((await w.pool.query("select count(*)::int as n from work_day_proposal where project_id = $1 and status = 'open'", [pid])).rows[0].n).toBe(1);
       const ok = await propose("g3-open-two", { acknowledge: ackOf(second.body) });
       expect(ok.status, JSON.stringify(ok.body)).toBe(201);

@@ -23,7 +23,7 @@ begin
   if not found then
     raise exception 'a work day belongs to an agreement in its own company' using errcode = 'foreign_key_violation';
   end if;
-  if a.state <> 'executed' and not warning_acknowledged('project', a.project_id::text, 'workday.before_execution') then
+  if a.state <> 'executed' then
     raise exception 'not_executed: work days are logged on an executed agreement' using errcode = 'RT409';
   end if;
   if new.work_day < (a.executed_at at time zone a.time_zone)::date or new.work_day > (now() at time zone a.time_zone)::date then

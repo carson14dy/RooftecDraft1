@@ -361,9 +361,7 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
       expect([r.status, r.body.error], String(bad)).toEqual([400, "invalid"]);
     }
     const future = await physicalOn(e.projectId, await day(1));
-    expect([future.status, future.body.error]).toEqual([409, "acknowledge_required"]);
-    expect(keys(future)).toEqual(["closeout.completed_on_future"]);
-    expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(0);
+    expect([future.status, future.body.error]).toEqual([409, "completed_on_future"]);
     // recorded now, finished three days ago: the record keeps both
     const made = await physicalOn(e.projectId, await day(-3));
     expect(made.status, JSON.stringify(made.body)).toBe(201);
@@ -457,8 +455,7 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     await payAll(e);
     await allStages(e.projectId);
     const early = await physicalOn(e.projectId, await day(-11));
-    expect([early.status, early.body.error]).toEqual([409, "acknowledge_required"]);
-    expect(keys(early)).toEqual(["closeout.completed_on_before_start"]);
+    expect([early.status, early.body.error]).toEqual([409, "completed_on_before_start"]);
     const made = await physicalOn(e.projectId, await day(-1));
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     await bothDocs(e);
@@ -501,20 +498,20 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
   it("p. each warned rule proceeds once acknowledged: the press is recorded and the job's History lists it", async () => {
     const e = await executedAt(w, "10000.00");
     await backdateExecution(w, e.agreementId, 20);
-    // a future day, with no stage photos and an open punch item: three warnings in one answer
+    // no stage photos but one, and an open punch item: two warnings in one answer
     await addPhoto(e.projectId, "before_work");
     expect((await punch(e.projectId, { text: "Synthetic: touch up the trim", status: "open" })).status).toBe(201);
-    const body = { kind: "physical", completedOn: await day(1) };
+    const body = { kind: "physical", completedOn: await day(0) };
     const first = await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: key("p"), ...body });
     expect([first.status, first.body.error]).toEqual([409, "acknowledge_required"]);
-    expect(keys(first).sort()).toEqual(["closeout.completed_on_future", "closeout.missing_stage_photo", "closeout.punch_open"]);
+    expect(keys(first).sort()).toEqual(["closeout.missing_stage_photo", "closeout.punch_open"]);
     expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(0);
     expect(await count("select count(*) as n from warning_ack where project_id = $1", [e.projectId])).toBe(0);
     const k = key("p");
     const done = await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: k, ...body, acknowledge: prints(first) });
     expect(done.status, JSON.stringify(done.body)).toBe(201);
     expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).toBe(1);
-    expect(await count("select count(*) as n from warning_ack where project_id = $1", [e.projectId])).toBe(3);
+    expect(await count("select count(*) as n from warning_ack where project_id = $1", [e.projectId])).toBe(2);
     const history = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/history`);
     expect(JSON.stringify(history.body)).toContain("Warning acknowledged");
     // the same request again is a replay, not a new record and no new question

@@ -598,16 +598,11 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       expect(await proposals(pid)).toBe(0);
     });
 
-    it("a job with no executed agreement warns (409 acknowledge_required) and writes nothing; acknowledged, the proposal is stored", async () => {
+    it("a job with no executed agreement answers 409 not_executed", async () => {
       const p = await newProject(w, w.ownerA, "9 Synthetic Unsigned Way");
       expect((await assign(p.projectId, gcA)).status).toBe(201);
-      const k = key("wdp");
-      const r = await propose(gcA, p.projectId, { idempotencyKey: k });
-      expect([r.status, r.body.error, r.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", ["workday.before_execution"]]);
-      expect(await proposals(p.projectId)).toBe(0);
-      const ok = await propose(gcA, p.projectId, { idempotencyKey: k, acknowledge: [r.body.warnings[0].fingerprint] });
-      expect([ok.status, ok.body.proposal.status]).toEqual([201, "open"]);
-      expect(await proposals(p.projectId)).toBe(1);
+      const r = await propose(gcA, p.projectId);
+      expect([r.status, r.body.error]).toEqual([409, "not_executed"]);
     });
 
     it("one open proposal per job: a second answers 409; a replay by key is the same row; the key reused for another day is refused", async () => {

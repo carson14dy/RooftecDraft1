@@ -49,16 +49,7 @@ $new$  for b in select r.line, r.code from readiness_blockers(new.company_id, ne
     raise exception 'readiness_moved: the work order or install entry is missing' using errcode = 'RT409';
   end if;$new$);
 
--- ---------- completion_record_guard: the completion day, the stage photos and the open punch items warn; physical_missing warns when closing ----------
-select pg_temp.patch_369('completion_record_guard()'::regprocedure,
-$old$    if new.completed_on > v_today then$old$,
-$new$    if new.completed_on > v_today and not warning_acknowledged('project', new.project_id::text, 'closeout.completed_on_future') then$new$);
-select pg_temp.patch_369('completion_record_guard()'::regprocedure,
-$old$    if v_first is not null and new.completed_on < v_first then$old$,
-$new$    if v_first is not null and new.completed_on < v_first and not warning_acknowledged('project', new.project_id::text, 'closeout.completed_on_before_work') then$new$);
-select pg_temp.patch_369('completion_record_guard()'::regprocedure,
-$old$    if v_floor is not null and new.completed_on < v_floor then$old$,
-$new$    if v_floor is not null and new.completed_on < v_floor and not warning_acknowledged('project', new.project_id::text, 'closeout.completed_on_before_start') then$new$);
+-- ---------- completion_record_guard: the stage photos and the open punch items warn; physical_missing warns when closing ----------
 select pg_temp.patch_369('completion_record_guard()'::regprocedure,
 $old$p.stage = s and p.state = 'synced') then$old$,
 $new$p.stage = s and p.state = 'synced')

@@ -782,17 +782,16 @@ describe.skipIf(!hasDatabase)("T15: closeout and callbacks in SQL (migration 032
          values (app_company_id(), $1::uuid, $2::text, 'project', $1::uuid::text, encode(sha256(convert_to($1::uuid::text || $2::text, 'UTF8')), 'hex'), 'Synthetic warning', '{}'::jsonb, $3)`,
         [projectId, key, w.ownerA.userId],
       );
-    it("35h: an acknowledged day, stage photo, punch item or missing physical record passes the database too; each key lets through only its own rule", async () => {
+    it("35h: an acknowledged stage photo or punch item passes the database too; each key lets through only its own rule", async () => {
       const e = await executedAt(w, "10000.00");
-      // no photos at all, an open punch item, and a day in the future: each needs its own press
+      // no photos at all and an open punch item: each needs its own press (the completion day rules are not acknowledged: they still refuse)
       await punch({ project: e.projectId });
-      const future = await dayPlus(1);
-      const attempt = (keys: string[]) =>
+      const attemptOn = (day: string, keys: string[]) =>
         owner(async (c) => {
           await c.query("savepoint s");
           try {
             for (const key of keys) await ack(c, e.projectId, key);
-            await c.query(PHYS, [w.companyA, e.projectId, future, null, k(), hash]);
+            await c.query(PHYS, [w.companyA, e.projectId, day, null, k(), hash]);
             await c.query("rollback to savepoint s");
             return "no error";
           } catch (error) {
@@ -800,10 +799,12 @@ describe.skipIf(!hasDatabase)("T15: closeout and callbacks in SQL (migration 032
             return `${(error as { code?: string }).code}: ${(error as Error).message.slice(0, 40)}`;
           }
         });
-      expect(await attempt([])).toMatch(/^RT409: completed_on_future/);
-      expect(await attempt(["closeout.completed_on_future"])).toMatch(/^RT409: missing_stage_photo/);
-      expect(await attempt(["closeout.completed_on_future", "closeout.missing_stage_photo"])).toMatch(/^RT409: punch_open/);
-      expect(await attempt(["closeout.completed_on_future", "closeout.missing_stage_photo", "closeout.punch_open"])).toBe("no error");
+      const attempt = async (keys: string[]) => attemptOn(await dayPlus(0), keys);
+      expect(await attempt([])).toMatch(/^RT409: missing_stage_photo/);
+      expect(await attempt(["closeout.missing_stage_photo"])).toMatch(/^RT409: punch_open/);
+      expect(await attempt(["closeout.missing_stage_photo", "closeout.punch_open"])).toBe("no error");
+      // a future day is a refusal whatever is on record
+      expect(await attemptOn(await dayPlus(1), ["closeout.completed_on_future", "closeout.missing_stage_photo", "closeout.punch_open"])).toMatch(/^RT409: completed_on_future/);
     });
 
     it("35b: a correction names the head, only moves the day earlier, needs no new photos, and the first row stays", async () => {

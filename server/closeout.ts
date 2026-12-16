@@ -240,7 +240,7 @@ function refusal(code: string): HttpError {
 }
 /**
  * The closeout rules that warn instead of refuse (Carson, 2026-12-16: "Nothing for the owner should be blocked"). Physical completion: a stage
- * with no synced photo, an open punch item, a completion day in the future, before the first work day or before the job began. Closing: no
+ * with no synced photo or an open punch item (the completion day rules still refuse). Closing: no
  * physical completion. Every other code (paperwork, certificate, warranty, paid, labor years, permit final) still refuses, as before.
  */
 const WARNS = new Set(["punch_open", "physical_missing"]);
@@ -255,25 +255,6 @@ function codeWarnings(codes: readonly string[]): Warning[] {
   return out;
 }
 
-/** The completion day against the three rules migration 032 keeps (company time): not in the future, not before the first work day, not before the job began. */
-async function dayWarnings(c: pg.PoolClient, projectId: string, completedOn: string, callback: boolean, hasAgreement: boolean): Promise<Warning[]> {
-  const out: Warning[] = [];
-  const today = await companyToday(c);
-  if (completedOn > today) out.push({ key: "closeout.completed_on_future", text: `The completion day ${completedOn} is in the future; the rule is that it is today or earlier.`, values: { completedOn, today } });
-  const first = (await c.query<{ d: string | null }>(
-    `select to_char(min(w.work_day), 'YYYY-MM-DD') as d from work_day w join agreement x on x.company_id = w.company_id and x.id = w.agreement_id
-      where x.project_id = $1 and w.kind = 'work' and w.party = 'contractor' and not exists (select 1 from work_day n where n.company_id = w.company_id and n.corrects_id = w.id)`, [projectId])).rows[0]!.d;
-  if (first !== null && completedOn < first) out.push({ key: "closeout.completed_on_before_work", text: `The completion day ${completedOn} is before the first work day, ${first}; the rule is that it is not.`, values: { completedOn, firstWorkDay: first } });
-  const floor = callback
-    ? (await c.query<{ d: string }>("select to_char((p.created_at at time zone c.time_zone)::date, 'YYYY-MM-DD') as d from project p, company c where p.id = $1 and c.id = p.company_id", [projectId])).rows[0]?.d ?? null
-    : hasAgreement
-      ? (await c.query<{ d: string }>(
-          `select to_char((a.executed_at at time zone c.time_zone)::date, 'YYYY-MM-DD') as d from agreement a, company c
-            where a.project_id = $1 and a.state = 'executed' and c.id = a.company_id order by a.executed_at desc limit 1`, [projectId])).rows[0]?.d ?? null
-      : null;
-  if (floor !== null && completedOn < floor) out.push({ key: "closeout.completed_on_before_start", text: `The completion day ${completedOn} is before the job began, ${floor}; the rule is that it is not.`, values: { completedOn, jobBegan: floor } });
-  return out;
-}
 const reasons = (codes: readonly string[]) => codes.map((code) => { const e = refusal(code); return { code: e.code, message: e.message, ...e.extra }; });
 
 /**
@@ -454,11 +435,6 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
         if (hard.length > 0) throw refusal(hard[0]!);
         warnings.push(...codeWarnings(verdict.codes));
       }
-    }
-    if (kind === "physical") {
-      const hasAgreement = (await c.query("select 1 from agreement where project_id = $1 and state = 'executed'", [project.id])).rowCount! > 0;
-      const callback = (await c.query("select 1 from project where id = $1 and callback_of_project_id is not null", [project.id])).rowCount! > 0;
-      warnings.push(...(await dayWarnings(c, project.id, completedOn!, callback, hasAgreement)));
     }
     await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, warnings, req.body);
     try {

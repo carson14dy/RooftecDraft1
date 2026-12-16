@@ -479,14 +479,13 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
       expect(codesOf).not.toContain("materials:order_more");
     });
 
-    it("FX11-6: a confirmed entry without a note warns (409 acknowledge_required, Gates 3) and writes nothing; a tentative entry keeps the schedule not ready", async () => {
+    it("FX11-6: a confirmed entry without a note is a 400; a tentative entry keeps the schedule not ready", async () => {
       const j = await build();
       const pid = j.e.projectId;
       const bad = await entry(pid, { expectedHeadEntryId: j.entryId, confirmationNote: undefined, rescheduleReason: "customer", startsOn: "2027-03-10", endsOn: "2027-03-11" });
-      expect([bad.status, bad.body.error, bad.body.warnings[0].key]).toEqual([409, "acknowledge_required", "schedule.confirmation_note_missing"]);
-      expect(bad.body.message).toBe("A confirmed date records how it was confirmed, and no note says how.");
+      expect(bad.status).toBe(400);
+      expect(bad.body.message).toBe("A confirmed date records how it was confirmed (evidence, not a colour).");
       const blank = await entry(pid, { expectedHeadEntryId: j.entryId, confirmationNote: "   ", rescheduleReason: "customer", startsOn: "2027-03-10", endsOn: "2027-03-11" });
-      // a blank note is malformed input only when it is whitespace: the route trims it to nothing, which is "no note"
       expect(blank.status).toBe(400);
       expect(await count("select count(*) as n from schedule_entry where project_id = $1", [pid])).toBe(1);
       const t = await entry(pid, { expectedHeadEntryId: j.entryId, status: "tentative", confirmationNote: undefined });

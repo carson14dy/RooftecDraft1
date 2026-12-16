@@ -87,7 +87,7 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
           const head = headEntry(data, "install");
           if (!head || head.id !== ui.entId) return { done: false, msg: t("This entry changed since the page was read."), reload: true };
           const note = clean(F.note);
-          // A blank note is the server's warning, not the page's refusal (Gates 3).
+          if (!note) return { done: false, err: { note: t("Say how you know the customer agreed.") } };
           await api("POST", at(jobId, "/schedule-entries"), withAck(entryBody(key, head.kind, head, { startsOn: head.startsOn, endsOn: head.endsOn, status: "confirmed", note }), env));
           return { done: true, notice: t("Install date confirmed with the customer.") };
         }
@@ -99,6 +99,7 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
         if (!kind) err.kind = t("Choose the kind.");
         if (!day) err.day = t("Enter the day, like Thu Nov 19.");
         if (clean(F.time)) err.time = t("Times are not kept on this page yet. Leave this empty.");
+        if (stat === "confirmed" && !note) err.note = t("Say how you know the customer agreed.");
         if (Object.keys(err).length) return { done: false, err };
         const head = headEntry(data, kind!);
         if (head) return { done: false, msg: t("This kind already has an entry. Use Reschedule on it."), reload: true };
@@ -177,11 +178,11 @@ export async function runWorkDayWithdraw(id: string, key: string): Promise<Outco
 }
 
 /** The Owner or an Admin accepts a proposal, or returns it with a reason. */
-export async function runWorkDayDecision(id: string, decision: "accepted" | "returned", reason: string, key: string, ack?: readonly string[]): Promise<Outcome> {
+export async function runWorkDayDecision(id: string, decision: "accepted" | "returned", reason: string, key: string): Promise<Outcome> {
   const why = clean(reason);
   if (decision === "returned" && !why) return { done: false, err: { reason: t("Enter the reason.") } };
   try {
-    await api("POST", `/api/work-day-proposals/${encodeURIComponent(id)}/decision`, withAck({ idempotencyKey: key, decision, ...(decision === "returned" ? { reason: why } : {}) }, { ack }));
+    await api("POST", `/api/work-day-proposals/${encodeURIComponent(id)}/decision`, { idempotencyKey: key, decision, ...(decision === "returned" ? { reason: why } : {}) });
     return { done: true, notice: decision === "accepted" ? t("Work day accepted.") : t("Work day returned.") };
   } catch (e) {
     return failed(e);

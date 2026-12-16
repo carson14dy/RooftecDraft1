@@ -331,7 +331,7 @@ export function Production({ office, toast, jobId, role, timeZone }: { office: B
               {ui.warnings.length ? (
                 <div className="sh-modal">
                   <div className="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-label={acknowledgeWords(words ?? undefined, viewer.language).button} style={{ width: "440px" }}>
-                    <AcknowledgeWarnings warnings={ui.warnings} busy={ui.busy} onAcknowledge={act.acknowledge} words={words ?? undefined} language={viewer.language} />
+                    <AcknowledgeWarnings warnings={ui.warnings.map((x) => (ui.ack.includes(x.fingerprint) ? { ...x, acknowledged: { by: "", at: "", pending: true as const } } : x))} busy={ui.busy} onAcknowledge={act.acknowledge} words={words ?? undefined} language={viewer.language} />
                   </div>
                 </div>
               ) : null}

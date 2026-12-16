@@ -177,7 +177,7 @@ export function Closeout({ office, toast, jobId, role, timeZone, viewing }: { of
                 <div className="sh-modal">
                   <div className="sh-scrim" aria-hidden="true" />
                   <div className="sh-dlg kit-dlg" role="alertdialog" aria-modal="true" aria-label="Warning" style={{ width: "480px" }}>
-                    <AcknowledgeWarnings warnings={ui.warnings} busy={ui.busy} onAcknowledge={act.acknowledge} />
+                    <AcknowledgeWarnings warnings={ui.warnings.map((x) => (ui.ack.includes(x.fingerprint) ? { ...x, acknowledged: { by: "", at: "", pending: true as const } } : x))} busy={ui.busy} onAcknowledge={act.acknowledge} />
                   </div>
                 </div>
               ) : null}

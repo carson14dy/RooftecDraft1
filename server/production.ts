@@ -43,7 +43,6 @@ const INSPECTION_RESULTS = ["scheduled", "passed", "failed"] as const;
 // Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): a blank reason or note that a rule asks for is warned about, and once
 // acknowledged is stored as this text where the database needs some text (the schedule reason column is a fixed list, so it stays blank).
 const NO_REASON = "No reason given (warning acknowledged).";
-const NO_NOTE = "No note given (warning acknowledged).";
 
 export interface EntryRow {
   id: string;
@@ -256,6 +255,9 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
     const moveGroup = b.moveGroup === undefined || b.moveGroup === null ? null : uuidField(b, "moveGroup");
     const note = optText(b, "confirmationNote", 500);
     const documentId = b.confirmationDocumentId === undefined || b.confirmationDocumentId === null ? null : uuidField(b, "confirmationDocumentId");
+    if (status === "confirmed" && note === null) {
+      throw new HttpError(400, "invalid", "A confirmed date records how it was confirmed (evidence, not a colour).", { field: "confirmationNote" });
+    }
     const requestSha256 = sha256Hex(canonicalJson({ projectId, kind, expectedHeadEntryId: expectedHead, startsOn, endsOn, status, crewMemberId, rescheduleReason: reason, moveGroup, confirmationNote: note, confirmationDocumentId: documentId }));
 
     await requireProject(c, projectId);
@@ -284,9 +286,6 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
       throw new HttpError(400, "invalid", "A first entry or a confirmation of the same dates and crew has no reschedule reason.", { field: "rescheduleReason" });
     }
     const warnings: Warning[] = [];
-    if (status === "confirmed" && note === null) {
-      warnings.push({ key: "schedule.confirmation_note_missing", text: "A confirmed date records how it was confirmed, and no note says how.", values: { kind, startsOn, endsOn } });
-    }
     if (changed && reason === null) {
       warnings.push({
         key: "schedule.reason_missing",
@@ -300,13 +299,12 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
       if (cm[0] && !cm[0].active) warnings.push({ key: "schedule.crew_inactive", text: `${cm[0].display_name} is inactive.`, values: { crewMemberId } });
     }
     await requireAcknowledged(c, { table: "project", id: projectId, projectId }, warnings, req.body);
-    const storedNote = status === "confirmed" && note === null ? NO_NOTE : note;
     const { rows } = await c.query<EntryRow>(
       `insert into schedule_entry (company_id, project_id, kind, starts_on, ends_on, status, crew_member_id, supersedes_id, reschedule_reason, move_group,
                                    confirmation_note, confirmation_document_id, idempotency_key, request_sha256)
        values (app_company_id(), $1, $2, $3::date, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        returning ${ENTRY_COLS.replace(/\be\./g, "")}`,
-      [projectId, kind, startsOn, endsOn, status, crewMemberId, expectedHead, reason, moveGroup, storedNote, documentId, key, requestSha256],
+      [projectId, kind, startsOn, endsOn, status, crewMemberId, expectedHead, reason, moveGroup, note, documentId, key, requestSha256],
     );
     return { status: 201, body: { entry: entryView(rows[0]!) } };
   }));

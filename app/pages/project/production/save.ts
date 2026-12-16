@@ -2,13 +2,14 @@
 // when a field changes and after a refusal that says the record moved, so a second press on the same text replays the first answer and a changed text is a new intent. The server's answer
 // is the page's: its refusal sentence shows under the sheet, and a 409 asks for a new read. The page adds nothing the server did not send. Every superseding schedule entry carries the head's
 // own crew (an entry that dropped it would unassign the install crew), and every body names the head it was read on.
+import type { WarningView } from "../../../lib/acknowledge";
 import { api, ApiError, noAnswer } from "../../../lib/api";
 import { parseDay } from "../materials/actions";
 import type { EntryView, PageData, WorkOrderView } from "./data";
 import { NO_UI, type UiState } from "./ui";
 import { t, tp } from "./words";
 
-export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean; close?: boolean };
+export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean; close?: boolean; warnings?: WarningView[] };
 
 export interface SaveEnv {
   jobId: string;
@@ -222,6 +223,8 @@ export function afterAnswer(u: UiState, o: Outcome | null, live: boolean): UiSta
   if (!live) return u;
   if (!o) return u;
   if (o.done) return NO_UI;
+  // A warning the server asked to be acknowledged stays on the sheet: the next press sends the request again with it acknowledged.
+  if (o.warnings) return { ...u, busy: false, err: {}, msg: "", apply: u.apply ? { ...u.apply, warnings: o.warnings } : u.apply };
   return { ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" };
 }
 

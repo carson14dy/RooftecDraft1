@@ -3,7 +3,7 @@ import { changeOrderToCanonical } from "./canonical";
 import { type IsoDay, isIsoDay } from "./clocks";
 import { internalFigureHits } from "./internal-figure";
 import { type Entered, customerLine } from "./labels";
-import { NUMBER_NOT_ASSIGNED, missingS49 } from "./payment-document";
+import { NUMBER_NOT_ASSIGNED, missingS49, textOrNotSet } from "./payment-document";
 import { formatDocumentMoney, formatLongDay, printableText, unprintableCharacters } from "./quote-document";
 import type { Cents } from "./units";
 import { known } from "./unknown";
@@ -29,10 +29,20 @@ export interface ChangeOrderDocument {
   readonly reason: string;
   readonly lines: readonly { readonly text: string; readonly cents: Cents }[];
   readonly scope: readonly string[];
-  readonly totals: { readonly old: Cents; readonly change: Cents; readonly next: Cents };
+  /** A null total is unknown (acknowledged "total_unknown"); change is null when either old or next is unknown. */
+  readonly totals: { readonly old: Cents | null; readonly change: Cents | null; readonly next: Cents | null };
   readonly workNotIncluded: readonly string[];
   readonly validUntil: IsoDay | null;
   readonly terms: readonly string[];
+}
+
+/** The problems a caller may acknowledge so the document builds anyway (unknown prints "not set", never 0). */
+// lines_mismatch is not acknowledgeable yet: the stored document's decoder (canonical.ts) refuses lines that do not add up to
+// the change, so an acknowledged mismatch would store a document that cannot be read back. The change-order PR decides it.
+export type ChangeOrderAcknowledgeable = "required_fields" | "total_unknown";
+
+export interface ChangeOrderBuildOptions {
+  readonly acknowledged?: readonly ChangeOrderAcknowledgeable[];
 }
 
 export class ChangeOrderDocumentError extends TypeError {
@@ -69,29 +79,33 @@ function day(name: string, d: IsoDay): IsoDay {
 /** The change order for one accepted version: the lines, the scope and the old, change and new totals. */
 export function buildChangeOrder(i: {
   readonly s49: S49Block;
-  readonly customer: Entered<string>;
-  readonly property: Entered<string>;
+  readonly customer: Entered<string> | null;
+  readonly property: Entered<string> | null;
   readonly agreementOn: IsoDay;
   readonly versionNumber: number;
   readonly reason: Entered<string>;
   readonly lines: readonly { readonly text: Entered<string>; readonly cents: Entered<Cents> }[];
   readonly scope: readonly string[];
-  readonly totals: { readonly old: Cents; readonly next: Cents };
+  readonly totals: { readonly old: Cents | null; readonly next: Cents | null };
   readonly workNotIncluded: readonly Entered<string>[];
   readonly validUntil: IsoDay | null;
-}): ChangeOrderDocument {
+}, opts?: ChangeOrderBuildOptions): ChangeOrderDocument {
+  const ack = (c: ChangeOrderAcknowledgeable): boolean => opts?.acknowledged?.includes(c) === true;
   const missing = missingS49(i.s49);
-  if (missing.length > 0) throw new ChangeOrderDocumentError("required_fields", missing);
+  if (missing.length > 0 && !ack("required_fields")) throw new ChangeOrderDocumentError("required_fields", missing);
   const contractor = contractorText(i.s49);
-  const customer = text("customer", i.customer);
-  const property = text("property", i.property);
+  const customer = textOrNotSet("customer", i.customer, ack("required_fields"));
+  const property = textOrNotSet("property", i.property, ack("required_fields"));
   const reason = text("reason", i.reason);
   const agreementOn = day("agreement day", i.agreementOn);
   if (!Number.isSafeInteger(i.versionNumber) || i.versionNumber < 1) throw new RangeError("The version number is 1 or more");
   const validUntil = i.validUntil === null ? null : day("valid-until day", i.validUntil);
-  if (typeof i.totals.old !== "bigint" || i.totals.old <= 0n) throw new RangeError("The old contract total is more than zero");
-  if (typeof i.totals.next !== "bigint" || i.totals.next <= 0n) throw new RangeError("The new contract total is more than zero");
-  const change = i.totals.next - i.totals.old;
+  const oldTotal = i.totals.old === null && ack("total_unknown") ? null : i.totals.old;
+  const nextTotal = i.totals.next === null && ack("total_unknown") ? null : i.totals.next;
+  if (oldTotal !== null && (typeof oldTotal !== "bigint" || oldTotal <= 0n)) throw new RangeError("The old contract total is more than zero");
+  if (nextTotal !== null && (typeof nextTotal !== "bigint" || nextTotal <= 0n)) throw new RangeError("The new contract total is more than zero");
+  if ((oldTotal === null && !ack("total_unknown")) || (nextTotal === null && !ack("total_unknown"))) throw new RangeError("The contract total is more than zero");
+  const change = oldTotal === null || nextTotal === null ? null : nextTotal - oldTotal;
   if (i.lines.length > CHANGE_ORDER_MAX_LINES) throw new RangeError(`A change order has at most ${CHANGE_ORDER_MAX_LINES} lines`);
   let sum = 0n;
   const lines = i.lines.map((l, n) => {
@@ -100,7 +114,7 @@ export function buildChangeOrder(i: {
     sum += cents;
     return Object.freeze({ text: text(`line ${n + 1}`, l.text), cents });
   });
-  if (lines.length > 0 && sum !== change) throw new ChangeOrderDocumentError("lines_mismatch", ["lines do not add up to the change"]);
+  if (lines.length > 0 && change !== null && sum !== change) throw new ChangeOrderDocumentError("lines_mismatch", ["lines do not add up to the change"]);
   const doc: ChangeOrderDocument = {
     schema: CHANGE_ORDER_SCHEMA,
     contractor,
@@ -111,7 +125,7 @@ export function buildChangeOrder(i: {
     reason,
     lines,
     scope: i.scope.map((s, n) => plain(`scope ${n + 1}`, s)),
-    totals: { old: i.totals.old, change, next: i.totals.next },
+    totals: { old: oldTotal, change, next: nextTotal },
     workNotIncluded: i.workNotIncluded.map((w, n) => text(`work not included ${n + 1}`, w)),
     validUntil,
     terms: [CHANGE_ORDER_TERMS],
@@ -121,10 +135,15 @@ export function buildChangeOrder(i: {
   return Object.freeze(doc);
 }
 
-function changeLine(change: Cents): string {
+function changeLine(change: Cents | null): string {
+  if (change === null) return "This change: not set";
   if (change === 0n) return "No change to the contract total";
   if (change > 0n) return `This change: ${formatDocumentMoney(known(change))}`;
   return `This change: credit of ${formatDocumentMoney(known(-change))}`;
+}
+
+function totalText(c: Cents | null): string {
+  return c === null ? "not set" : formatDocumentMoney(known(c));
 }
 
 function signed(c: Cents): string {
@@ -149,9 +168,9 @@ export function changeOrderLines(d: ChangeOrderDocument): readonly AgreementLine
   out.push({ text: "Scope", size: 12, bold: true, gap: 12 });
   for (const s of d.scope) out.push({ text: s });
   out.push(
-    { text: `Old contract: ${formatDocumentMoney(known(d.totals.old))}` },
+    { text: `Old contract: ${totalText(d.totals.old)}` },
     { text: changeLine(d.totals.change) },
-    { text: `New contract total: ${formatDocumentMoney(known(d.totals.next))}`, bold: true },
+    { text: `New contract total: ${totalText(d.totals.next)}`, bold: true },
   );
   if (d.workNotIncluded.length > 0) {
     out.push({ text: "Work not included", size: 12, bold: true, gap: 12 });

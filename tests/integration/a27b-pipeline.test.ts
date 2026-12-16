@@ -51,8 +51,9 @@ describe.skipIf(!hasDatabase)("A27b: pipeline moves", () => {
     await w.pool.query("update project_stage_status set state = 'done' where project_id = $1 and stage_key = 'inspection'", [id]);
     expect((await move(w.ownerA, id, "agreement")).status).toBe(200);
     const refused = await move(w.ownerA, id, "leads");
-    expect(refused.status).toBe(422);
-    expect(refused.body).toMatchObject({ error: "move_refused", reason: "resets_stage", stage: "inspection" });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: "acknowledge_required", warnings: [{ key: "pipeline.move_resets_stage", values: { stage: "inspection" } }] });
+    expect((await stages(id)).inspection).toBe("done");
     // A move never pays.
     const paid = await move(w.ownerA, id, "paid");
     expect(paid).toMatchObject({ status: 422, body: { reason: "needs_payment" } });
@@ -140,7 +141,8 @@ describe.skipIf(!hasDatabase)("A27b: pipeline moves", () => {
     expect((await w.request(gc, "POST", `/api/projects/${id}/stages/quote`, { state: "done", revision: q.revision })).status).toBe(403);
     // Back past a done stage is refused for him as for anyone.
     await w.pool.query("update project_stage_status set state = 'done' where project_id = $1 and stage_key = 'install'", [id]);
-    expect(await move(gc, id, "materials")).toMatchObject({ status: 422, body: { reason: "resets_stage", stage: "install" } });
+    expect(await move(gc, id, "materials")).toMatchObject({ status: 409, body: { error: "acknowledge_required", warnings: [{ key: "pipeline.move_resets_stage" }] } });
+    expect((await stages(id)).install).toBe("done");
   });
 
   // Express routes a trailing slash, an encoded letter in :key and any letter case to the stage handler; the role gate asks the decoded key there.
@@ -229,11 +231,17 @@ describe.skipIf(!hasDatabase)("A27b: pipeline moves", () => {
       expect(r.status, step).toBe(422);
       return r.body.reason;
     };
+    const warns = async (step: string) => {
+      const r = await move(w.ownerA, id, step);
+      expect(r.status, step).toBe(409);
+      expect(r.body.error).toBe("acknowledge_required");
+      return r.body.warnings[0].key;
+    };
     expect(await why("opportunity-leads")).toBe("not_stage_step");
     expect(await why("proposal")).toBe("needs_quote");
     expect(await why("paid")).toBe("needs_payment");
-    expect(await why("follow-up")).toBe("closeout_step");
-    expect(await why("lost-dead")).toBe("needs_retire");
+    expect(await warns("follow-up")).toBe("pipeline.move_to_follow_up_before_closeout");
+    expect(await warns("lost-dead")).toBe("pipeline.move_to_lost_without_reason");
     expect((await move(w.ownerA, id, "nope")).status).toBe(400);
     expect((await w.request(w.ownerA, "POST", `/api/pipeline/${id}/move`, { step: "quote" })).status).toBe(400);
     expect(await stages(id)).toMatchObject({ lead: "in_progress", inspection: "not_started" });
@@ -241,7 +249,8 @@ describe.skipIf(!hasDatabase)("A27b: pipeline moves", () => {
     const retired = await w.request(w.ownerA, "POST", `/api/projects/${id}/retire`, { reason: "no_response", revision: (await w.request(w.ownerA, "GET", `/api/projects/${id}`)).body.revision });
     expect(retired.status, JSON.stringify(retired.body)).toBe(200);
     const r = await w.request(w.ownerA, "POST", `/api/pipeline/${id}/move`, { step: "quote", revision: (await row(w.ownerA, id, "?archive=1")).moveRevision });
-    expect(r.body).toMatchObject({ error: "move_refused", reason: "retired" });
+    expect(r).toMatchObject({ status: 409, body: { error: "acknowledge_required", warnings: [{ key: "pipeline.move_retired_job" }] } });
+    expect((await row(w.ownerA, id, "?archive=1")).step).toBe("lost-dead");
     expect(rev).toBeGreaterThan(0);
   });
 
@@ -256,8 +265,70 @@ describe.skipIf(!hasDatabase)("A27b: pipeline moves", () => {
     expect((await move(w.ownerA, held, "agreement")).status).toBe(200);
     await w.pool.query("update project_stage_status set state = 'held' where project_id = $1 and stage_key = 'agreement'", [held]);
     const r = await move(w.ownerA, held, "leads");
-    expect(r.status).toBe(422);
-    expect(r.body).toMatchObject({ reason: "resets_stage" });
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ error: "acknowledge_required", warnings: [{ key: "pipeline.move_resets_stage" }] });
+    expect((await stages(held)).agreement).toBe("held");
+  });
+
+  // Carson, 2026-12-16: these moves warn and go through on Acknowledge.
+  const ackd = (body: any) => body.warnings.map((x: { fingerprint: string }) => x.fingerprint) as string[];
+  const acked = async (id: string, step: string, extra: Record<string, unknown> = {}) => {
+    const first = await w.request(w.ownerA, "POST", `/api/pipeline/${id}/move`, { step, revision: (await row(w.ownerA, id, "?archive=1").catch(() => undefined))?.moveRevision ?? (await row(w.ownerA, id)).moveRevision, ...extra });
+    expect(first.status, JSON.stringify(first.body)).toBe(409);
+    const again = await w.request(w.ownerA, "POST", `/api/pipeline/${id}/move`, { step, revision: first.body.revision ?? (await row(w.ownerA, id, "?archive=1").catch(() => undefined))?.moveRevision ?? (await row(w.ownerA, id)).moveRevision, ...extra, acknowledge: ackd(first.body) });
+    return { first, again };
+  };
+  const history = async (id: string) => JSON.stringify((await w.request(w.ownerA, "GET", `/api/projects/${id}/history`)).body);
+
+  it("a move back over a done stage: 409 writes nothing; Acknowledge resets it, records the press and shows in History", async () => {
+    const id = await fresh("ack-reset");
+    expect((await move(w.ownerA, id, "agreement")).status).toBe(200);
+    await w.pool.query("update project_stage_status set state = 'done' where project_id = $1 and stage_key = 'agreement'", [id]);
+    const first = await move(w.ownerA, id, "inspection");
+    expect(first.status).toBe(409);
+    expect(await stages(id)).toMatchObject({ agreement: "done" });
+    expect((await w.pool.query("select count(*)::int as n from warning_ack where project_id = $1", [id])).rows[0].n).toBe(0);
+    const ok = await w.request(w.ownerA, "POST", `/api/pipeline/${id}/move`, { step: "inspection", revision: (await row(w.ownerA, id)).moveRevision, acknowledge: ackd(first.body) });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(await stages(id)).toMatchObject({ agreement: "not_started", inspection: "in_progress" });
+    expect((await w.pool.query("select warning_key from warning_ack where project_id = $1", [id])).rows).toEqual([{ warning_key: "pipeline.move_resets_stage" }]);
+    expect(await history(id)).toContain("Warning acknowledged");
+  });
+
+  it("a retired job: Acknowledge restores it and moves it in one step", async () => {
+    const id = await fresh("ack-retired");
+    const detail = (await w.request(w.ownerA, "GET", `/api/projects/${id}`)).body;
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${id}/retire`, { reason: "no_response", revision: detail.revision })).status).toBe(200);
+    const { first, again } = await acked(id, "inspection");
+    expect(first.body.warnings[0].key).toBe("pipeline.move_retired_job");
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body).toMatchObject({ step: "inspection", moved: true });
+    expect((await w.pool.query("select status::text from project where id = $1", [id])).rows[0].status).toBe("open");
+    expect((await row(w.ownerA, id)).step).toBe("inspection");
+    expect(await history(id)).toContain("Warning acknowledged");
+  });
+
+  it("Lost & Dead without a reason: Acknowledge retires it as Other with the no-reason words; a reason in the request needs no warning", async () => {
+    const id = await fresh("ack-dead");
+    const { first, again } = await acked(id, "lost-dead");
+    expect(first.body.warnings[0].key).toBe("pipeline.move_to_lost_without_reason");
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.step).toBe("lost-dead");
+    expect((await w.pool.query("select status::text, retirement_reason::text as r, lead_class_reason from project where id = $1", [id])).rows[0]).toEqual({ status: "retired", r: "other", lead_class_reason: "No reason given (warning acknowledged)." });
+    const id2 = await fresh("dead-reason");
+    const ok = await w.request(w.ownerA, "POST", `/api/pipeline/${id2}/move`, { step: "lost-dead", reason: "duplicate", revision: (await row(w.ownerA, id2)).moveRevision });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect((await w.pool.query("select retirement_reason::text as r from project where id = $1", [id2])).rows[0].r).toBe("duplicate");
+  });
+
+  it("Follow Up before the closeout is recorded: the warning says so; Acknowledge moves it anyway (retired as completed)", async () => {
+    const id = await fresh("ack-follow");
+    const { first, again } = await acked(id, "follow-up");
+    expect(first.body.warnings[0]).toMatchObject({ key: "pipeline.move_to_follow_up_before_closeout", text: expect.stringContaining("closeout is not recorded") });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.step).toBe("follow-up");
+    expect((await w.pool.query("select retirement_reason::text as r from project where id = $1", [id])).rows[0].r).toBe("completed");
+    expect(await history(id)).toContain("Warning acknowledged");
   });
 
   it("a stale token answers 409 and writes nothing; the new token works", async () => {

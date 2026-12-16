@@ -246,7 +246,8 @@ function rowOf(r: PipelineRow, i: PipelineInput, today: string, origin: Origin =
   const b = retired ? undefined : facts.find((f) => f.k === i.chip) ?? facts[0];
   const go = `/projects/${r.id}`;
   const act = i.act ?? {};
-  const canMove = !retired && mayMoveFrom(i.role, r.step);
+  // A retired job can be moved too: the server warns that it is restored first, and the Owner acknowledges.
+  const canMove = mayMoveFrom(i.role, r.step);
   const menu = !retired && (canMove || mayRetire(i.role));
   const open = i.rowMenu?.id === r.id;
   return {

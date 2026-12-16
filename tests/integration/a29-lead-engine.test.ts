@@ -74,10 +74,14 @@ describe.skipIf(!hasDatabase)("A29: the lead engine", () => {
       expect(db).toBe(first.body.arrivedAt);
     });
 
-    it("a cancelled visit cannot be marked arrived; a stale revision is a conflict; Sales and Crew are refused", async () => {
+    it("a cancelled visit marked arrived warns first (Acknowledge, then it is booked again); a stale revision is a conflict; Sales and Crew are refused", async () => {
       const a = await visit();
       await w.request(w.ownerA, "POST", `/api/appointments/${a.id}/cancel`, { reason: "Customer moved it", revision: a.revision });
-      expect((await w.request(w.ownerA, "POST", `/api/appointments/${a.id}/arrived`, {})).status).toBe(409);
+      const asked = await w.request(w.ownerA, "POST", `/api/appointments/${a.id}/arrived`, {});
+      expect([asked.status, asked.body.error, asked.body.warnings[0].key]).toEqual([409, "acknowledge_required", "appointment.arrive_after_cancel"]);
+      const done = await w.request(w.ownerA, "POST", `/api/appointments/${a.id}/arrived`, { acknowledge: [asked.body.warnings[0].fingerprint] });
+      expect([done.status, done.body.changed]).toEqual([201, true]);
+      expect((await w.pool.query("select state from appointment where id = $1", [a.id])).rows[0].state).toBe("proposed");
       const b = await visit();
       expect((await w.request(w.ownerA, "POST", `/api/appointments/${b.id}/arrived`, { revision: b.revision + 5 })).status).toBe(409);
       for (const m of [w.estimatorA, w.crewA]) expect((await w.request(m, "POST", `/api/appointments/${b.id}/arrived`, {})).status, m.email).toBe(403);
@@ -346,14 +350,15 @@ describe.skipIf(!hasDatabase)("A29: the lead engine", () => {
       expect((await w.pool.query("select arrived_at is not null as a from appointment where id = $1", [visit.id])).rows[0].a).toBe(true);
     });
 
-    it("an arrived visit cannot be cancelled or rescheduled (409), in the route and in the database", async () => {
+    it("an arrived visit cannot be cancelled or rescheduled without an Acknowledge, in the route and in the database", async () => {
       const id = (await w.request(w.ownerA, "POST", "/api/projects", lead())).body.project.id;
       const v = (await w.request(w.ownerA, "POST", `/api/projects/${id}/appointments`, { startsAt: "2026-12-23T15:00:00Z" })).body;
       expect((await w.request(w.ownerA, "POST", `/api/appointments/${v.id}/arrived`, {})).status).toBe(201);
       const cancel = await w.request(w.ownerA, "POST", `/api/appointments/${v.id}/cancel`, { reason: "oops", revision: v.revision });
-      expect(cancel.status).toBe(409);
-      expect(cancel.body.message ?? cancel.body.error).toMatch(/already happened|arrived/);
-      expect((await w.request(w.ownerA, "POST", `/api/appointments/${v.id}/reschedule`, { startsAt: "2026-12-24T15:00:00Z", revision: v.revision })).status).toBe(409);
+      expect([cancel.status, cancel.body.error, cancel.body.warnings[0].key]).toEqual([409, "acknowledge_required", "appointment.change_after_arrival"]);
+      expect(cancel.body.message).toMatch(/marked arrived/);
+      const resched = await w.request(w.ownerA, "POST", `/api/appointments/${v.id}/reschedule`, { startsAt: "2026-12-24T15:00:00Z", revision: v.revision });
+      expect([resched.status, resched.body.error]).toEqual([409, "acknowledge_required"]);
       const db = await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "update appointment set state = 'cancelled' where id = $1", [v.id]));
       expect(db).toMatch(/^23514.*cannot be cancelled/);
       expect((await read(id)).appointments.find((x: { id: string }) => x.id === v.id).state).toBe("proposed");

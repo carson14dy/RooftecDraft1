@@ -3,6 +3,7 @@
 // idempotency key (server/projects.ts, commission.ts, properties.ts), so none is sent: a write that changes a record sends the `revision` the person read (invariant 7),
 // and the page keeps a press in flight once (Lead.tsx). A 409 whose code is stale_revision is the stale alert; any other 409 (cancelled, deleted, arrived) is a refusal.
 // Held, each an open item in docs/briefs/a29-lead-screen.md: sending a text or an email, the visit kind and its outcomes, lifting an opt-out.
+import { type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import type { MemberRole } from "../../../lib/viewer";
 import type { MayV } from "./bag";
 import { t } from "./words";
@@ -10,7 +11,7 @@ import { t } from "./words";
 export type Fetch = typeof fetch;
 export type Done<T = unknown> =
   | { ok: true; body: T }
-  | { ok: false; status: number; code: string; message: string; details?: { changedBy?: string | null; changedAt?: string | null } };
+  | { ok: false; status: number; code: string; message: string; details?: { changedBy?: string | null; changedAt?: string | null }; warnings?: WarningView[] };
 
 /** Who is asking: the server's `may` for this job, whether the Owner is viewing as another person, and the role (Lead from also asks for it). */
 export interface Gate {
@@ -52,7 +53,9 @@ async function send<T>(f: Fetch, method: string, path: string, json?: unknown): 
   } catch {
     body = { message: text };
   }
-  if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), details: body?.details };
+  // A 409 acknowledge_required is not a refusal: its warnings go to the page, which shows them with an Acknowledge button and sends the same request again.
+  const warnings = res.status === 409 && body?.error === "acknowledge_required" && Array.isArray(body?.warnings) ? (body.warnings as WarningView[]) : undefined;
+  if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), details: body?.details, ...(warnings ? { warnings } : {}) };
   return { ok: true, body: body as T };
 }
 
@@ -188,28 +191,29 @@ const phoneDigits = (s: string) => {
   const d = s.replace(/\D/g, "");
   return d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
 };
-/** What is wrong with the typed contact, per field, in the design's own words ({} when nothing is). A phone or email is never cleared here. */
-export function contactProblems(v: ContactEdit, has: { phone: boolean; email: boolean }): Record<string, string> {
+/** What is wrong with the typed contact, per field, in the design's own words ({} when nothing is). A phone or email may be cleared: the server warns that the consent goes with it. */
+export function contactProblems(v: ContactEdit, _has?: { phone: boolean; email: boolean }): Record<string, string> {
   const E: Record<string, string> = {};
   if (!clean(v.name)) E.name = t("Enter the name.");
-  if (clean(v.phone) ? !PHONE_RE.test(phoneDigits(clean(v.phone))) : has.phone) E.phone = t("Enter a 10-digit phone, like (605) 555-0129.");
-  if (clean(v.email) ? !EMAIL_RE.test(clean(v.email)) : has.email) E.email = t("Enter an email like name@example.com.");
+  if (clean(v.phone) && !PHONE_RE.test(phoneDigits(clean(v.phone)))) E.phone = t("Enter a 10-digit phone, like (605) 555-0129.");
+  if (clean(v.email) && !EMAIL_RE.test(clean(v.email))) E.email = t("Enter an email like name@example.com.");
   return E;
 }
 
 /** Edit the primary contact (Owner or Admin): only what changed is sent, each with the revision the person read. A changed or added phone or email starts with no consent. */
-export async function editContact(f: Fetch, g: Gate, jobId: string, cur: ContactRef & { name: string; phoneValue: string; emailValue: string }, v: ContactEdit): Promise<Done<ContactSaved>> {
+export async function editContact(f: Fetch, g: Gate, jobId: string, cur: ContactRef & { name: string; phoneValue: string; emailValue: string }, v: ContactEdit, acknowledge: readonly string[] = []): Promise<Done<ContactSaved>> {
   if (!allowed(g, "consent")) return denied(g);
-  const E = contactProblems(v, { phone: !!cur.phone, email: !!cur.email });
+  const E = contactProblems(v);
   const first = Object.values(E)[0];
   if (first) return refuse(first);
   const body: Record<string, unknown> = {};
   if (clean(v.name) !== cur.name) Object.assign(body, { name: clean(v.name), revision: cur.revision });
-  if (clean(v.phone) && clean(v.phone) !== cur.phoneValue) Object.assign(body, { phone: clean(v.phone), ...(cur.phone ? { phoneRevision: cur.phone.revision } : {}) });
-  if (clean(v.email) && clean(v.email) !== cur.emailValue) Object.assign(body, { email: clean(v.email), ...(cur.email ? { emailRevision: cur.email.revision } : {}) });
+  // An emptied field clears the value (an empty string): the server asks for an Acknowledge first, because the consent is cleared with it.
+  if (clean(v.phone) ? clean(v.phone) !== cur.phoneValue : cur.phone && cur.phoneValue) Object.assign(body, { phone: clean(v.phone), ...(cur.phone ? { phoneRevision: cur.phone.revision } : {}) });
+  if (clean(v.email) ? clean(v.email) !== cur.emailValue : cur.email && cur.emailValue) Object.assign(body, { email: clean(v.email), ...(cur.email ? { emailRevision: cur.email.revision } : {}) });
   if (!Object.keys(body).length) return { ok: true, body: { consentReset: [] } };
   if (("name" in body && cur.revision === undefined) || ("phoneRevision" in body && body.phoneRevision === undefined) || ("emailRevision" in body && body.emailRevision === undefined)) return refuse(t("This contact could not be read. Reload the page."));
-  return send(f, "POST", `/api/projects/${jobId}/contact`, body);
+  return send(f, "POST", `/api/projects/${jobId}/contact`, acknowledge.length ? withAcknowledged(body, acknowledge) : body);
 }
 
 /** The sales language (W40): a note is required, and the change is kept in the history. */

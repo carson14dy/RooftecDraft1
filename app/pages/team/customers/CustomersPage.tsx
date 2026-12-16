@@ -2,7 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router";
 
+import { acknowledgeRequired, type WarningView } from "../../../lib/acknowledge";
 import { ApiError, newKey } from "../../../lib/api";
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import { useViewer } from "../../../lib/viewer";
 import { useOnline } from "../../../shell/hooks";
 import { useOffice } from "../../../shell/office-context";
@@ -50,6 +52,8 @@ export function CustomersPage() {
   const [list, setList] = useState<ListLoad>(EMPTY_LIST);
   const [detail, setDetail] = useState(EMPTY_DETAIL);
   const [tries, setTries] = useState(0);
+  // The warnings a merge was answered with (409 acknowledge_required) and the fingerprints pressed so far: drawn only while there are warnings.
+  const [mergeAck, setMergeAck] = useState<{ pickedId: string; warnings: WarningView[]; pressed: string[] } | null>(null);
   const [ui, setUi] = useState<CustomersUi>({});
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -174,12 +178,16 @@ export function CustomersPage() {
       }),
     mergeOpen: (e) => {
       mergeKey.current = null;
+      setMergeAck(null);
       setUi((u) => ({ ...u, pickId: null, mergeErr: "" }));
       m.open("CP-PICK", (e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null);
     },
     mergePick: (id) => setUi((u) => ({ ...u, pickId: id, mergeErr: "" })),
     mergeNeedsPick: () => setUi((u) => ({ ...u, mergeErr: PICK_FIRST })),
-    merge: (pickedId) =>
+    merge: (pickedId) => doMerge(pickedId, []),
+  };
+
+  function doMerge(pickedId: string, pressed: string[]): void {
       void run(async () => {
         const d = detailRef.current.detail;
         const row = listRef.current.customers.find((c) => c.id === pickedId);
@@ -187,8 +195,9 @@ export function CustomersPage() {
         const pair = `${pickedId}>${d.id}@${row.revision}`;
         if (mergeKey.current?.pair !== pair) mergeKey.current = { pair, key: newKey() };
         try {
-          const r = await mergeInto(pickedId, d.id, row.revision, mergeKey.current.key);
+          const r = await mergeInto(pickedId, d.id, row.revision, mergeKey.current.key, pressed);
           mergeKey.current = null;
+          setMergeAck(null);
           m.close(true);
           setUi((u) => ({ ...u, pickId: null, mergeErr: "" }));
           const undo = () => {
@@ -205,11 +214,14 @@ export function CustomersPage() {
           lastUndo.current = { fn: undo, at: Date.now() };
           toast(row.name + " merged into " + d.name + ".", undo);
         } catch (e) {
+          const warned = acknowledgeRequired(e);
+          if (warned) return setMergeAck({ pickedId, warnings: warned, pressed });
+          setMergeAck(null);
           // Said in the dialog, which stays open; the page reads again so a stale revision is not sent twice.
           setUi((u) => ({ ...u, mergeErr: e instanceof ApiError ? e.message : FAILED }));
         }
-      }),
-  };
+      });
+  }
 
   // Esc closes the drawer, unless a popup is open (that Esc closes the popup): read before the popup manager's own key handler runs.
   useEffect(() => {
@@ -261,6 +273,17 @@ export function CustomersPage() {
       </div>
       {/* The popups are drawn outside <main>, as the sample frame draws them (its `after`). */}
       {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }} ref={popRoot}>{After(values)}</div>, document.body) : null}
+      {mounted && mergeAck
+        ? createPortal(
+            <div style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 10000, maxWidth: 520, width: "calc(100% - 32px)", background: "#fff", padding: 16, borderRadius: 8, boxShadow: "0 4px 24px rgba(0,0,0,.25)" }}>
+              <AcknowledgeWarnings
+                warnings={mergeAck.warnings}
+                onAcknowledge={(fp) => doMerge(mergeAck.pickedId, [...new Set([...mergeAck.pressed, fp])])}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }

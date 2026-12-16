@@ -1026,7 +1026,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       `select cp.id, cp.contact_id, cp.kind, cp.normalized,
               contact_point_may_contact(cp.id, 'text', $2) as may_text, contact_point_may_contact(cp.id, 'email', $2) as may_email
          from contact_point cp
-        where cp.contact_id = any($1::uuid[]) order by cp.created_at, cp.id`,
+        where cp.contact_id = any($1::uuid[]) and cp.normalized <> '' order by cp.created_at, cp.id`,
       [contacts.map((p) => p.contact_id), project.id],
     );
     const { rows: consents } = await c.query<{ contact_id: string; channel: string; at: string }>(

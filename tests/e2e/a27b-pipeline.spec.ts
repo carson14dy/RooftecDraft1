@@ -190,19 +190,32 @@ test("the Owner's board: a drop opens the Move sheet, Cancel keeps the card, Mov
     await expect(column(page, "agreement").locator("li.pg-cd", { hasText: alpha.jobNumber })).toHaveCount(1);
     await expect(column(page, "leads").locator("li.pg-cd", { hasText: alpha.jobNumber })).toHaveCount(0);
 
-    // A drop the domain refuses: Delta's Agreement stage is on hold, and a move back to Leads would reset it. The sheet says so and moves nothing.
+    // A drop that would undo work: Delta's Agreement stage is on hold, and a move back to Leads would reset it. Nothing is blocked (Carson, 2026-12-16):
+    // Leads can be chosen, Move shows the warning and moves nothing yet, Cancel leaves the job, and Acknowledge sends the move again and it goes through.
     expect((await stepsOf(api)).get(delta.id)).toBe("agreement");
     await dragCard(page, DELTA, "leads");
     await expect(dlg).toBeVisible();
-    await expect(dlg.getByRole("button", { name: /^Leads/ })).toBeDisabled();
-    await expect(dlg).toContainText("Would reset the Agreement stage.");
+    await expect(dlg.getByRole("button", { name: /^Leads/ })).toBeEnabled();
+    await expect(dlg.getByRole("button", { name: /^Leads/ })).toHaveAttribute("aria-pressed", "true");
+    const warning = page.locator("[data-acknowledge-warnings]");
     await dlg.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(warning.locator('[data-warning="pipeline.move_resets_stage"]')).toContainText(/resets the agreement stage/i);
     await expect(dlg).toBeVisible();
-    await expect(dlg.locator("p.sv-err")).toContainText("Would reset the Agreement stage.");
     expect((await stepsOf(api)).get(delta.id)).toBe("agreement");
     await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(dlg).toHaveCount(0);
     expect((await stepsOf(api)).get(delta.id)).toBe("agreement");
+
+    // Again, and this time Acknowledge: the move goes through and the job is in Leads.
+    await dragCard(page, DELTA, "leads");
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(warning.locator('[data-warning="pipeline.move_resets_stage"]')).toBeVisible();
+    await warning.getByRole("button", { name: "Acknowledge", exact: true }).click();
+    await expect(dlg).toHaveCount(0);
+    await expect.poll(async () => (await stepsOf(api)).get(delta.id)).toBe("leads");
+    const history = await api.get(`/api/projects/${delta.id}/history`);
+    expect(JSON.stringify(await history.json())).toContain("Warning acknowledged");
 
     // The opportunity lead sits in the board's first column with a way to file it, not as a job.
     await expect(column(page, "leads")).toContainText(INQUIRY_ADDRESS);

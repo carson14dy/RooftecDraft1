@@ -201,6 +201,19 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       expect((await w.pool.query("select count(*)::int as n from signed_link where agreement_id = $1", [ag.id])).rows[0].n).toBe(0);
     });
 
+    it("a Spanish paper's executed copy is refused at hand-over (the paper is Spanish), even when the job is English again", async () => {
+      const q = await spanishJob();
+      const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      const rows = await rawWrite<{ id: string }>(
+        `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, recipient_snapshot, files, status, idempotency_key, request_sha256, created_by, approved_by, approved_at, created_xact)
+         select company_id, project_id, version_id, id, 'executed_copy', 'in_person', 'manual', $2, '-', $4::jsonb, 'queued', 'es-copy-' || id::text, repeat('0', 64), $3, $3, now(), 0 from agreement where id = $1 returning id`,
+        [ag.id, q.owner.projectContactId, w.ownerA.userId, JSON.stringify([{ kind: "contract", sha256: ag.hashes.contract }])],
+      );
+      await setLanguage(q.projectId, "en");
+      expectRefused(await w.request(w.ownerA, "POST", `/api/deliveries/${rows[0]!.id}/handoff`, {}), "Spanish paper executed copy");
+      expect((await w.pool.query("select status from delivery where id = $1", [rows[0]!.id])).rows[0].status).toBe("queued");
+    });
+
     it("a Spanish paper's queued delivery (job switched back to English) is refused at hand-over too", async () => {
       const q = await spanishJob();
       const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);

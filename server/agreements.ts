@@ -88,7 +88,7 @@ import { getProjectRef } from "./measurements";
 import { createExecutionDraftOrder, registerMaterialRoutes } from "./materials";
 import { loadLedger } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
-import { requireAcknowledged, type Subject, type Warning, type WarningView, warningStates } from "./warnings";
+import { acknowledgedOn, requireAcknowledged, type Subject, type Warning, type WarningView, warningStates } from "./warnings";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow, versionHeader } from "./quotes";
 import type { ResolvedRulesPack } from "./rules-pack";
 
@@ -695,6 +695,14 @@ export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: stri
   if ((await spanishFacts(c, agreementId)).held) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
 }
 
+/**
+ * The executed copy's hand-off: only a Spanish paper (by its stored wording record) is held. The job's sales language now does not hold an
+ * English paper that was executed and is already the paper of record; handing it over sends no new paper.
+ */
+export async function refuseSpanishPaper(c: pg.PoolClient, agreementId: string): Promise<void> {
+  if (await agreementPaperIsSpanish(c, agreementId)) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
+}
+
 // ---------- legal warnings that do not stop the action (legal1; docs/spec/acknowledge.md) ----------
 
 /** One subject's warnings. */
@@ -792,13 +800,25 @@ async function requireGroupsAcknowledged(c: pg.PoolClient, groups: readonly Warn
   return all;
 }
 
-/** The warnings that apply to a job and its live agreement now: the rule set, a Spanish paper before execution, the hold's override once executed. */
+/**
+ * The warnings the agreement read lists as pending: the rule set, and a Spanish paper before execution. The hold's warnings are not listed: they are asked
+ * only through the Owner's override (its 409 acknowledge_required), so a held job shows no standing alert.
+ */
 async function readGroups(c: pg.PoolClient, projectId: string, a: AgreementRow | null): Promise<WarningGroup[]> {
   const groups = await ruleSetGroup(c, projectId);
-  if (a === null || a.state === "voided" || a.state === "cancelled") return groups;
-  if (a.state === "approved") return [...groups, ...(await spanishGroup(c, a))];
-  const { state, clocks } = await holdOf(c, a);
-  return [...groups, ...holdGroup(a, state, clocks, await signaturesOf(c, a.id))];
+  if (a === null || a.state !== "approved") return groups;
+  return [...groups, ...(await spanishGroup(c, a))];
+}
+
+/**
+ * What the agreement read returns: the pending ones above, and every warning acknowledged on the agreement (Spanish wording at execute, the hold's at the
+ * override), kept visible after the agreement is executed and after the hold is released. A pending warning of those facts is never added here.
+ */
+async function readWarnings(c: pg.PoolClient, projectId: string, a: AgreementRow | null): Promise<WarningView[]> {
+  const shown = await groupViews(c, await readGroups(c, projectId, a));
+  if (a === null) return shown;
+  const seen = new Set(shown.map((w) => w.fingerprint));
+  return [...shown, ...(await acknowledgedOn(c, { table: "agreement", id: a.id }, "legal.")).filter((w) => !seen.has(w.fingerprint))];
 }
 
 /** The groups' warnings as the screen reads them: pending, or acknowledged with who and when. */
@@ -1243,8 +1263,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         history: all.map((x) => ({ id: x.id, state: x.state, versionNumber: x.version_number })),
         orderGate: gate,
         payments,
-        // legal1: the legal warnings that apply now (pending, or acknowledged with who and when), so the screen shows them.
-        warnings: await groupViews(c, await readGroups(c, project.id, live)),
+        // legal1: the legal warnings that apply now (pending, or acknowledged with who and when; acknowledged ones stay after execute and release), so the screen shows them.
+        warnings: await readWarnings(c, project.id, live),
       },
     };
   }));

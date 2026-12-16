@@ -31,7 +31,7 @@ isNoticePurpose,
 import type express from "express";
 import type pg from "pg";
 
-import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, refuseSpanishAgreement, refuseSpanishPapers, uuidField } from "./agreements";
+import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, refuseSpanishAgreement, refuseSpanishPaper, refuseSpanishPapers, uuidField } from "./agreements";
 import { type Action, can, HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
 import type { RequestPool } from "./db-logins";
@@ -695,7 +695,11 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id))) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     // A33b3: a Spanish paper, or any paper once the sale is Spanish, is not queued for sending (the same hold as the queue and the handoff). An executed copy of a
     // Spanish paper (executed after the Owner acknowledged, legal1) is queued by the execute move itself but is never reviewed or handed over here.
-    if ((d.purpose === "agreement" || d.purpose === "reminder" || d.purpose === "executed_copy" || isNoticePurpose(d.purpose)) && d.agreement_id !== null) await refuseSpanishAgreement(c, d.agreement_id);
+    // The executed copy is held only when the paper itself is Spanish; an English paper on a job switched to Spanish still hands off its executed copy.
+    if (d.agreement_id !== null) {
+      if (d.purpose === "executed_copy") await refuseSpanishPaper(c, d.agreement_id);
+      else if (d.purpose === "agreement" || d.purpose === "reminder" || isNoticePurpose(d.purpose)) await refuseSpanishAgreement(c, d.agreement_id);
+    }
     await c.query("update delivery set status = 'queued' where id = $1", [id]);
     return { body: { delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
   }));
@@ -717,7 +721,11 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (isMoneyPurpose(d.purpose) && isElectronic(d.channel)) await refuseSpanishPapers(c, d.project_id);
     // A33b3: the hold read again now, so a paper queued before the job was switched to Spanish (or a Spanish paper) is never handed over,
     // with no link issued and the row left queued.
-    if ((d.purpose === "agreement" || d.purpose === "reminder" || d.purpose === "executed_copy" || isNoticePurpose(d.purpose)) && d.agreement_id !== null) await refuseSpanishAgreement(c, d.agreement_id);
+    // The executed copy is held only when the paper itself is Spanish; an English paper on a job switched to Spanish still hands off its executed copy.
+    if (d.agreement_id !== null) {
+      if (d.purpose === "executed_copy") await refuseSpanishPaper(c, d.agreement_id);
+      else if (d.purpose === "agreement" || d.purpose === "reminder" || isNoticePurpose(d.purpose)) await refuseSpanishAgreement(c, d.agreement_id);
+    }
     const check = await recheckFacts(c, d, v, a);
     if (!check.ok) {
       await c.query("update delivery set status = 'suppressed', suppressed_reason = $1 where id = $2", [check.reason, id]);

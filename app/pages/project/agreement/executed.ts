@@ -133,7 +133,10 @@ export function holdKeys(c: Ctx): Bag {
       : ""
     // The override is offered while the release is unknown (mail grace unset) or still ahead (`held_until`): say which. A window still open, or a notice not on record, is a warning the person acknowledges first (legal 1).
     : canOverride && warned ? t("The override is offered now. It shows what is not met as a warning to acknowledge, and releases the hold with your written reason.")
-    : canOverride ? (live?.hold.reasons.includes("held_until") ? t("Both windows have ended. The override releases the hold before its computed release time, with your written reason.") : t("Both windows have ended. The override bridges the unset mail grace with your written reason.")) : "";
+    // Both windows have ended only when both are known: with the rule set unknown the state window is not set, and the sentence says so.
+    : canOverride ? (live?.hold.reasons.includes("held_until")
+      ? (unknownRules ? t("The federal window has ended; the state window is not set. The override releases the hold before its computed release time, with your written reason.") : t("Both windows have ended. The override releases the hold before its computed release time, with your written reason."))
+      : (unknownRules ? t("The federal window has ended; the state window is not set. The override bridges the unset mail grace with your written reason.") : t("Both windows have ended. The override bridges the unset mail grace with your written reason."))) : "";
   // The server accepts the oral notice after execution, but the hold needs it before: a late one is recorded and still holds orders.
   const oralLate = !!live && live.hold.reasons.includes("oral_notice_missing");
 
@@ -155,7 +158,7 @@ export function holdKeys(c: Ctx): Bag {
     },
     {
       k: t("Owner override"),
-      v: cancelled ? t("not offered: the agreement was cancelled") : released ? t("not needed: the hold is released") : canOverride ? (warned ? t("open: it asks you to acknowledge a warning first") : t("open: both windows have ended")) : overrideWhy || t("opens after both windows end"),
+      v: cancelled ? t("not offered: the agreement was cancelled") : released ? t("not needed: the hold is released") : canOverride ? (warned ? t("open: it asks you to acknowledge a warning first") : unknownRules ? t("open: the federal window has ended; the state window is not set") : t("open: both windows have ended")) : overrideWhy || t("opens after both windows end"),
     },
     ...(live.clocks.started && live.clocks.insurerDenial ? [{ k: t("SD insurer-denial window"), v: String(live.clocks.insurerDenial) }] : []),
   ];

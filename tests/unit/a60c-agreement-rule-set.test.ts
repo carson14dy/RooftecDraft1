@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { agreementBag, type AgreementInput, NO_ACTIONS, NO_UI } from "../../app/pages/project/agreement/bag";
 import { type AgreementPage, type PageData } from "../../app/pages/project/agreement/data";
 import { runSheet, planSheet } from "../../app/pages/project/agreement/save";
-import { ruleSetNote, warningText } from "../../app/pages/project/agreement/rule-set";
+import { ruleSetWarning, warningText } from "../../app/pages/project/agreement/rule-set";
 import { wordKey } from "../../app/pages/project/agreement/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Agreement";
 import en from "../../public/words/en.json";
@@ -59,10 +59,10 @@ describe("the rule set is unknown", () => {
     expect(text).not.toContain("stays held");
   });
   it("writes the warning in plain words, from the reason", () => {
-    expect(ruleSetNote(page({ ruleSet: MT }))).toBe("Montana rules not set: cancellation dates aren't tracked for this job.");
-    expect(ruleSetNote(page({ ruleSet: { known: false, reason: "This job has no area yet, so its rules are unknown" } }))).toBe("This job has no area yet, so its rules are unknown: cancellation dates aren't tracked for this job.");
-    expect(ruleSetNote(page({ ruleSet: { known: false, reason: "The WA rules are not in this version of Rooftec" } }))).toBe("The WA rules are not in this version of Rooftec: cancellation dates aren't tracked for this job.");
-    expect(ruleSetNote(page({ ruleSet: { known: false, reason: "This area's rules are not set yet" } }))).toBe("This area's rules are not set: cancellation dates aren't tracked for this job.");
+    expect(ruleSetWarning(MT.reason)).toBe("Montana rules not set: cancellation dates aren't tracked for this job.");
+    expect(ruleSetWarning("This job has no area yet, so its rules are unknown")).toBe("This job has no area yet, so its rules are unknown: cancellation dates aren't tracked for this job.");
+    expect(ruleSetWarning("The WA rules are not in this version of Rooftec")).toBe("The WA rules are not in this version of Rooftec: cancellation dates aren't tracked for this job.");
+    expect(ruleSetWarning("This area's rules are not set yet")).toBe("This area's rules are not set: cancellation dates aren't tracked for this job.");
     expect(warningText(MT_WARNING)).toBe("Montana rules not set: cancellation dates aren't tracked for this job.");
     expect(warningText({ key: "legal.hold.windows_open", text: "server", values: {} })).toMatch(/^The cancellation windows have not both ended/);
     expect(warningText({ key: "something.else", text: "server sentence", values: {} })).toBe("server sentence");
@@ -82,6 +82,21 @@ describe("the rule set is unknown", () => {
     expect(b).toMatchObject({ pgXOvr: true });
     expect(String(b.pgXOvrText)).toContain("acknowledge");
   });
+  it("an unknown rule set never says both windows have ended: the federal one has, the state one is not set", () => {
+    for (const reasons of [["held_until"], ["mail_grace_unset"]]) {
+      const executed = onFile({
+        ruleSet: "unknown", state: "executed", shown: "executed", executed: { at: "Fri Dec 4, 2:10 pm", by: "u1", name: "Wren Tester" },
+        federal: { lastDay: "2026-12-09", endsLocal: "Wed Dec 9, 11:59 pm", rule: "federal rule only" },
+        clocks: { started: true, sd: { ends: { known: false, reason: "state window not set" }, dueLocalDay: null, rule: {} }, ftc: { ends: { known: true, text: "Wed Dec 9, 11:59 pm" }, dueLocalDay: "2026-12-09", rule: { days: [] } }, hold: { ends: { known: false, reason: "x" }, dueLocalDay: null, rule: {} }, refund: null },
+        hold: { status: "held", reasons, reasonText: [], canOverride: true, released: null },
+      });
+      const text = flat(bagOf(page({ agreement: executed, ruleSet: MT })));
+      expect(text, reasons.join()).toContain("The federal window has ended; the state window is not set.");
+      expect(text, reasons.join()).toContain("open: the federal window has ended; the state window is not set");
+      expect(text, reasons.join()).not.toContain("Both windows have ended");
+      expect(text, reasons.join()).not.toContain("open: both windows have ended");
+    }
+  });
   it("every sentence it can write has a row in both word files", () => {
     const rows = [
       "{1} rules not set: cancellation dates aren't tracked for this job.", "The {1} rules are not in this version of Rooftec: cancellation dates aren't tracked for this job.",
@@ -89,7 +104,8 @@ describe("the rule set is unknown", () => {
       "Federal rule (FTC Cooling-Off Rule, 16 CFR 429): the customer may cancel until midnight of the third business day after signing.",
       "A lawyer has not approved the Spanish wording yet. This paper is a practice copy in Spanish; executing it records it as it is.",
       "The cancellation windows have not both ended, or one is not set. Releasing the hold now is the Owner's override; the windows themselves are not changed.",
-      "The oral notice of the right to cancel was not recorded at or before execution (S24).", "A signer's acknowledgment of the notice of cancellation is not recorded (S24).", "you",
+      "The federal window has ended; the state window is not set. The override releases the hold before its computed release time, with your written reason.", "The federal window has ended; the state window is not set. The override bridges the unset mail grace with your written reason.", "open: the federal window has ended; the state window is not set",
+      "The oral notice of the right to cancel was not recorded at or before execution (S24).", "A signer's acknowledgment of the notice of cancellation is not recorded (S24).", "You",
     ];
     for (const r of rows) {
       const k = wordKey(r);
@@ -106,8 +122,6 @@ describe("the rule set is known or absent: the page is as it was", () => {
     expect(Object.keys(known)).toEqual(Object.keys(none));
     expect(JSON.stringify(known, (_k, v) => (typeof v === "function" ? "fn" : v))).toBe(JSON.stringify(none, (_k, v) => (typeof v === "function" ? "fn" : v)));
     expect(none).toMatchObject({ pgPrepOwner: true, pgPrepVoid: false });
-    expect(ruleSetNote(page())).toBeNull();
-    expect(ruleSetNote(page({ ruleSet: { known: true, key: "SD" } }))).toBeNull();
   });
   it("the file reads every rule-set sentence through t()", () => {
     expect(readFileSync("app/pages/project/agreement/rule-set.ts", "utf8")).toContain('t("This area');

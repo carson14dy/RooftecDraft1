@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 
 import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import { syncModal, trapTab } from "../../../kit/Sheet";
-import { type WarningView, withAcknowledged } from "../../../lib/acknowledge";
+import { type ShownWarning, type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { api, newKey } from "../../../lib/api";
 import type { MemberRole } from "../../../lib/viewer";
 import { useOnline } from "../../../shell/hooks";
@@ -62,7 +62,7 @@ const sizeText = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toF
 export function Agreement({ office, toast, jobId, role, timeZone }: { office: Bag; toast?: { show: (text: string, undo?: (() => void) | null) => void }; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const online = useOnline();
-  const { data, reload, reloadCompany } = useAgreementData(jobId, role);
+  const { data, reload: reloadData, reloadCompany } = useAgreementData(jobId, role);
   // The clock is read only after mount, so the server's render and the first client render match.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -104,6 +104,14 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
   const refusedRef = useRef(refused);
   refusedRef.current = refused;
   const rowBusy = useRef(false);
+  /** The page reads again: a refused request and the presses carried by it are old now, so none of them can be sent again by a stale button (the read brings back what is recorded). */
+  const reload = useCallback(() => {
+    refusedRef.current = null;
+    pressedRef.current = {};
+    setRefused(null);
+    setPressed({});
+    reloadData();
+  }, [reloadData]);
   const requeueKeys = useRef<Record<string, string>>({});
 
   // Another job: nothing of the last one stays (an open sheet, typed text, the file, the key of an unfinished write).
@@ -139,6 +147,9 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
         reload();
         return;
       }
+      // Any other action that finishes makes an earlier refused request stale: its button must not send it again.
+      refusedRef.current = null;
+      setRefused(null);
       setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" }));
       if (o.reload) reload();
     },
@@ -203,7 +214,11 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
           say(o.done ? o.notice : (o.msg ?? ""));
           if (o.done || o.reload) reload();
         })
-        .finally(() => (rowBusy.current = false));
+        .finally(() => {
+          rowBusy.current = false;
+          refusedRef.current = null;
+          setRefused(null);
+        });
     },
     [now, reload, say],
   );
@@ -221,7 +236,11 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
           say(o.done ? o.notice : (o.msg ?? ""));
           if (o.done || o.reload) reload();
         })
-        .finally(() => (rowBusy.current = false));
+        .finally(() => {
+          rowBusy.current = false;
+          refusedRef.current = null;
+          setRefused(null);
+        });
     },
     [reload, say],
   );
@@ -353,11 +372,11 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
   const waiting = agreementWaiting(data);
   const headRow = typeof data.head === "string" ? null : data.head;
   const agreementRead = typeof data.agreement === "string" ? null : data.agreement;
-  // The warnings shown: the read's (pending or acknowledged), then any a refused request names that the read does not; a pressed one reads as acknowledged by the person.
-  const warnList: WarningView[] = (() => {
+  // The warnings shown: the read's (pending or acknowledged), then any a refused request names that the read does not. A press no request has recorded yet reads "recorded when you go ahead", not "acknowledged by you".
+  const warnList: ShownWarning[] = (() => {
     const list = [...(agreementRead?.warnings ?? [])];
     for (const w of refused?.warnings ?? []) if (!list.some((x) => x.fingerprint === w.fingerprint)) list.push(w);
-    return list.map((w) => ({ ...w, text: warningText(w), acknowledged: w.acknowledged ?? (pressed[w.fingerprint] ? { by: t("you"), at: pressed[w.fingerprint]! } : null) }));
+    return list.map((w) => ({ ...w, text: warningText(w), acknowledged: w.acknowledged ?? (pressed[w.fingerprint] ? { by: t("You"), at: pressed[w.fingerprint]!, pending: true as const } : null) }));
   })();
   useEffect(() => {
     if (refused) document.getElementById("pg-legal-warnings")?.focus();

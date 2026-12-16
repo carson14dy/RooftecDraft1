@@ -3,17 +3,9 @@
 import { RULES_NOT_SET_NO_STATE, RULES_NOT_SET_SUFFIX, RULES_NO_AREA } from "@rooftec/domain";
 
 import type { WarningView } from "../../../lib/acknowledge";
-import type { AgreementPage } from "./data";
 import { t, tp } from "./words";
 
 const NOT_IN_VERSION = /^The (.+) rules are not in this version of Rooftec$/;
-
-/** The sentence the Owner reads when the job's rule set is unknown, or null (rule set known, or not sent: the page is as it was). It warns; it never stops the agreement (legal 1). */
-export function ruleSetNote(page: Pick<AgreementPage, "ruleSet">): string | null {
-  const r = page.ruleSet;
-  if (!r || r.known) return null;
-  return ruleSetWarning(r.reason);
-}
 
 /** The warning for an unknown rule set, from the server's reason (each shape of it a row of the word files); a reason of a shape not known here is shown as sent. */
 export function ruleSetWarning(reason: string): string {

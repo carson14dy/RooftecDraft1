@@ -167,9 +167,10 @@ async function overrideOnScreen(page: import("@playwright/test").Page, w: World,
   expect((await ok(w, "GET", `/api/projects/${id}/order-gate`, undefined, 200)).allowed).toBe(true);
   const read = (await ok(w, "GET", `/api/projects/${id}/agreement`, undefined, 200)).agreement;
   expect(read.hold).toMatchObject({ status: "released", released: { kind: "owner_override" } });
-  // The acknowledgment is on record, with who pressed it (the hold is released, so the read no longer lists the warning).
+  // The acknowledgment is on record, with who pressed it (the read keeps it, acknowledged, after the hold is released).
   const { rows } = await db.query<{ acknowledged_by: string }>("select acknowledged_by from warning_ack where project_id = $1 and warning_key = 'legal.hold.windows_open'", [id]);
   expect(rows.map((r) => r.acknowledged_by)).toEqual([w.userId]);
+  expect((await ok(w, "GET", `/api/projects/${id}/agreement`, undefined, 200)).warnings).toEqual(expect.arrayContaining([expect.objectContaining({ key: "legal.hold.windows_open", acknowledged: expect.objectContaining({ by: expect.any(String) }) })]));
 }
 
 test("(a) a Missoula job: the warning and the federal reminder, Acknowledge, Prepare, sign, execute, a deposit, the override, orders open", async ({ browser }) => {
@@ -185,7 +186,9 @@ test("(a) a Missoula job: the warning and the federal reminder, Acknowledge, Pre
     await expect(page.getByText("State right to cancel", { exact: true })).toBeVisible();
     // Prepare is offered, never withheld. The warning is acknowledged first; the press goes with the Prepare request.
     await warning.getByRole("button", { name: "Acknowledge" }).click();
-    await expect(warning).toContainText("Acknowledged by");
+    // A press no request has recorded yet says so; it is not "acknowledged by" anyone until Prepare carries it.
+    await expect(warning).toContainText("Acknowledged: recorded when you go ahead.");
+    await expect(warning).not.toContainText("Acknowledged by");
     await page.getByRole("button", { name: "Prepare the agreement…" }).click();
     const dialog = page.getByRole("dialog", { name: /Prepare the agreement/ });
     await dialog.getByRole("button", { name: "Prepare", exact: true }).click();

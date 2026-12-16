@@ -140,8 +140,8 @@ describe.skipIf(!hasDatabase)("legal 1: the agreement-area legal stops warn and 
     const before = await clockRows(r.agreementId);
     expect(before.find((x) => x.kind === "sd_signing")!.due_at).not.toBeNull();
 
-    const read = await api("GET", `/projects/${r.projectId}/agreement`);
-    expect(keys(read)).toEqual([KEYS.windows]);
+    // The hold's warnings are not a standing alert: a held SD job's read shows nothing; the override's 409 is where they are asked.
+    expect((await api("GET", `/projects/${r.projectId}/agreement`)).body.warnings).toEqual([]);
     const body = { revision: a.revision, override: { reason: "Synthetic: customer asked to start" } };
     const asked = await api("POST", `/agreements/${r.agreementId}/release-hold`, body);
     expect([asked.status, asked.body.error]).toEqual([409, "acknowledge_required"]);
@@ -157,9 +157,20 @@ describe.skipIf(!hasDatabase)("legal 1: the agreement-area legal stops warn and 
     const ok = await api("POST", `/agreements/${r.agreementId}/release-hold`, { ...body, acknowledge: prints(asked) });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect(ok.body.agreement.hold).toMatchObject({ status: "released", released: { kind: "owner_override" } });
+    // Once acknowledged and released, the acknowledged warning stays visible on the read, with who and when.
+    expect((await api("GET", `/projects/${r.projectId}/agreement`)).body.warnings).toMatchObject([{ key: KEYS.windows, acknowledged: { by: expect.any(String), at: expect.any(String) } }]);
     expect(await clockRows(r.agreementId)).toEqual(before);
     expect((await history(r.projectId)).length).toBe(1);
     expect((await api("GET", `/projects/${r.projectId}/order-gate`)).body.allowed).toBe(true);
+  });
+
+  it("a South Dakota job's read has no warning before or after execute (nothing acknowledged, first call), whatever its hold says", async () => {
+    const r = await ready(await job(sioux, "SD"));
+    expect((await api("GET", `/projects/${r.projectId}/agreement`)).body.warnings).toEqual([]);
+    const ran = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreementId}/execute`, executeBody(r));
+    expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+    expect(ran.body.agreement.hold.status).toBe("held");
+    expect((await api("GET", `/projects/${r.projectId}/agreement`)).body.warnings).toEqual([]);
   });
 
   it("the database accepts an override once a warning_ack row for the agreement and key exists, and only for that key", async () => {
@@ -191,7 +202,7 @@ describe.skipIf(!hasDatabase)("legal 1: the agreement-area legal stops warn and 
     expect(right.rows[0].hold_released_at).not.toBeNull();
   });
 
-  it("a Spanish paper asks at execute (nothing written), goes ahead once acknowledged, and a send on it stays refused", async () => {
+  it("a Spanish sale asks at execute (nothing written), goes ahead once acknowledged, a send stays refused and an English paper's executed copy still hands off", async () => {
     const r = await ready(await job(sioux, "SD"));
     const read0 = await api("GET", `/projects/${r.projectId}/agreement`);
     expect(read0.body.warnings).toEqual([]);
@@ -219,12 +230,16 @@ describe.skipIf(!hasDatabase)("legal 1: the agreement-area legal stops warn and 
     expect(ran.body.agreement.state).toBe("executed");
     expect((await history(r.projectId)).length).toBe(1);
 
-    // The executed copy the execute queued is a Spanish paper too: it is never handed over (nothing sends that did not before), and its row stays queued.
+    // The acknowledged warning stays on the read after execute, with who and when; it is not pending again.
+    expect((await api("GET", `/projects/${r.projectId}/agreement`)).body.warnings).toMatchObject([{ key: KEYS.spanish, acknowledged: { by: expect.any(String), at: expect.any(String) } }]);
+
+    // The paper is English (printed before the switch): its executed copy is the paper of record and can be handed over although the job is Spanish now.
+    // Only a Spanish paper's executed copy stays refused (tests/integration/a33b3-spanish-papers.test.ts).
     const copies = (await w.pool.query("select id, status from delivery where agreement_id = $1 and purpose = 'executed_copy'", [r.agreementId])).rows;
     expect(copies.map((x) => x.status)).toEqual(["queued"]);
     const handed = await api("POST", `/deliveries/${copies[0].id}/handoff`, {});
-    expect([handed.status, handed.body.error], JSON.stringify(handed.body)).toEqual([409, "spanish_wording_not_lawyer_approved"]);
-    expect((await w.pool.query("select status from delivery where id = $1", [copies[0].id])).rows[0].status).toBe("queued");
+    expect(handed.status, JSON.stringify(handed.body)).toBe(200);
+    expect((await w.pool.query("select status from delivery where id = $1", [copies[0].id])).rows[0].status).toBe("sent");
   });
 
   it("an impossible execute still says what to add, with nothing to acknowledge", async () => {

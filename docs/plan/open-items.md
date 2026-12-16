@@ -789,7 +789,26 @@ Carson, 2026-12-16 (relayed by the coordinator): "Keep the exceptions" (sign-in 
 This lane converts every stop outside legal (lane legal 1) and documents and money (lane gates 2). The inventory, with file and line, is in [docs/tasks/gates3-owner-never-blocked.md](../tasks/gates3-owner-never-blocked.md). The choices below were made for Carson under "just do recommended"; he may change any of them.
 
 1. **View as stays a preview.** A write while viewing as another role would run under that role's permissions, so the warning instead offers "Leave the preview and do this": one step ends the preview and repeats the action as the Owner.
-2. **Delete for good keeps signed papers, payments and photos.** The warning lists every linked kind and count. With Acknowledge, the job's working records go and those three kinds stay, and the warning says so.
-    - Open for Carson: should delete for good remove signed papers, payments and photos too? It cannot be undone.
+2. **Delete for good with linked records stays a refusal** (pull request 317). It cannot be undone, so signed papers, payments and photos are never removed. The answer now says the job stays deleted, out of every list, and can still be restored. Deleting a job that is not retired warns, then retires and deletes it.
+    - Open for Carson: should delete for good remove a job's linked records too, signed papers, payments and photos included? It cannot be undone. A job with a warning acknowledgement also counts as linked (legal 1's rule), so most jobs now stay on file.
 3. **Owner-only mode still refuses adding companies and people** (`server/people.ts:179`; Owner-only mode, item 3 above). It is listed as a choice, not as sign-in security.
-4. **Derived quantities wait for a store decision.** A second roof-area total on one property (`would_double_count`) and material counts past what was ordered, substituted or delivered (`db/migrations/030_materials_costs.sql`) feed quantities and costs. Each converts only after it is decided what is stored and how totals read it.
+4. **Derived quantities (pull request 311).** A second roof-area total on one property is kept after the warning; the quote prices both sections and shows its own "may double count" warning. Material counts past what was ordered, substituted or delivered are stored as typed, and every screen and readiness line clamps them, so nothing reads negative.
+5. **A blank reason after Acknowledge** is stored as "No reason given (warning acknowledged)." A new lead with no next action is stored as "No next action set (warning acknowledged)." with today as its due date. A schedule move with no reason is stored blank, because its check allows only the listed reasons.
+6. **Kept for legal 1, because they feed the lien clock:** a work day before the agreement is executed; a completion day in the future or before the work began; a material delivery dated outside agreement-signed to today. Legal 1 decides whether they warn.
+7. **Kept: a confirmed schedule date with no note.** The note is the evidence of the confirmation, and readiness reads it.
+8. **Kept by exception 3 (each says what to add):**
+    - deleting the only area;
+    - a certificate before physical completion (it prints the completion day);
+    - a warranty before its facts;
+    - a review result with no request handed over;
+    - a work order before the agreement is executed;
+    - a property with no address or pin;
+    - a lead with no customer;
+    - no booking contact.
+9. **Not built yet:**
+    - the Maps "Changing a permit tag" (it needs a store and a migration; this lane's block 360 to 369 is used up);
+    - changing your phone on the profile (the sign-in email stays fixed, sign-in security);
+    - Delete on an open job is only on Archive rows of the Index (an open job is deleted from the API, or retired first).
+    - Open for Carson: build them, or leave them.
+10. **A pitch correction's reason** is still asked for on the Measure tab (the server never requires it). A follow-up after pull request 311 converts it.
+11. **Any member's Acknowledge counts** (legal 1's block): the rule is for the Owner, and today only the Owner signs in. Open for Carson when other roles return: should their Acknowledge be refused?

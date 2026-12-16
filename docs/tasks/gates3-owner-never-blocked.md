@@ -7,9 +7,44 @@
 
 ## Status
 
-Inventory done (this file, pull request 302). Legal 1's shared block is on main (pull request 306). Conversion by area:
+Inventory done (this file, pull request 302). Legal 1's shared block is on main (pull request 306). Converted by area, each with its own change note:
 
-- **A1, pull request 308:** leads and the Lead page, new leads, pipeline moves, customer merge, inquiries, bookings, arrived and cancelled visits; migrations 360 (`warning_acknowledged()`) and 361 (cleared contact points). Rows converted: `server/projects.ts` :72, :94, :222, :228, :234, :508, :526, :642, :736; `server/pipeline.ts` :196 (retired, needs_retire, closeout_step, resets_stage); `server/customers.ts` :336, :337, :338, :352; `server/inquiries.ts` :60, :85; `server/tools/calendar.ts` :694. Kept by exception 3: `server/projects.ts` :294, :750; `server/tools/calendar.ts` :705; `server/pipeline.ts` :205 (a consistency re-check; its message now names what holds the job). Note: [2026-12-16-gates3-leads.md](../changes/2026-12-16-gates3-leads.md).
+- **A1, pull request 308 (merged):**
+  - Covers leads and the Lead page, new leads, pipeline moves, customer merge, inquiries, bookings, and arrived and cancelled visits.
+  - Migrations: 360 (`warning_acknowledged()`, the database half of the block) and 361 (cleared contact points).
+  - Rows converted: `server/projects.ts` :72, :94, :222, :228, :234, :508, :526, :642, :736; `server/pipeline.ts` :196 (retired, needs_retire, closeout_step, resets_stage); `server/customers.ts` :336, :337, :338, :352; `server/inquiries.ts` :60, :85; `server/tools/calendar.ts` :694.
+  - Kept by exception 3: `server/projects.ts` :294, :750; `server/tools/calendar.ts` :705; `server/pipeline.ts` :205.
+  - Note: [2026-12-16-gates3-leads.md](../changes/2026-12-16-gates3-leads.md).
+- **A2, pull request 313 (merged):**
+  - Covers lead sources (`server/lead-sources.ts:125`) and areas (`server/areas.ts` :200, :244, :253, :276, :283).
+  - Canvass: `server/canvass/routes.ts` :341 and :437, `app/pages/canvass/phone/values.ts:301`, and the desktop door drawer.
+  - Watched addresses: `server/map/watched.ts:188` now answers success.
+  - View as (`server/view-as.ts:50`): the refusal stays, and it offers "Leave the preview and do this".
+  - Migrations 362, 363 and 364.
+  - Kept by exception 3: deleting the only area.
+  - Note: [2026-12-16-gates3-settings.md](../changes/2026-12-16-gates3-settings.md).
+- **C, pull request 311:**
+  - Covers measuring (`server/studio-intake.ts` :348, :427, :440; `server/measurements.ts` :651, :774), the studio import, and hidden conditions (`server/inspection.ts:512`, 076:247).
+  - Materials and orders: `server/materials.ts` :800, :851, :952, :967, :1005, :1131, :1276; 030:440, :494, :497, :500; 121/122.
+  - Migrations 365, 366 and 367.
+  - Kept for legal 1: the delivery date window (`server/materials.ts:684`, the lien ledger).
+  - Also removes a stray `node_modules` symlink committed to main in #314.
+  - Note: [2026-12-16-gates3-measure.md](../changes/2026-12-16-gates3-measure.md).
+- **D, pull request 315:**
+  - Covers work days (`server/work-day-proposals.ts:101`, crew inactive), production (`server/production.ts` :281, :394, :467), readiness sign-off (`server/readiness.ts` :317, :320, for this lane's lines) and closeout (`server/closeout.ts` :224, :237, :458).
+  - Migrations 368 and 369.
+  - Kept for legal 1 (they feed the lien clock): a work day before execution (`server/work-day-proposals.ts` :97, :211), and a completion day in the future or before the work began (032:302, :308, :318).
+  - Kept: a confirmed date with no note (`server/production.ts:254`; the note is the evidence that readiness reads).
+  - Kept by exception 3: a certificate before physical completion (`server/closeout-documents.ts:276`), a warranty before its facts (`:297`), a review result with no request (`server/review-request.ts:109`), and a work order before execution.
+  - Note: [2026-12-16-gates3-production.md](../changes/2026-12-16-gates3-production.md).
+- **E, pull request 317:**
+  - Deleting a job that is not retired (`server/index-delete.ts:199`) warns, then retires and deletes it.
+  - Delete for good with linked records (`:169`, `:174`) stays a refusal that says what stays (choice made for Carson).
+- **Left, listed in [open-items](../plan/open-items.md) ("Gates 3"):**
+  - the Maps permit tag (`app/pages/maps/MapsPage.tsx:131`, not built; it needs a store and a migration number);
+  - changing your phone on the profile (`app/pages/settings/ProfileBlock.tsx:98`, not built; the sign-in email stays fixed, sign-in security);
+  - a pitch correction's reason, which the Measure tab still asks for on the screen (the server never requires it). A follow-up converts it after pull request 311.
+- **Handed to the other lanes:** the Lead page's Text and Do not contact sheets (`app/pages/project/lead/Lead.tsx:92`; gates 2 and legal 1).
 
 ## How the inventory was made
 
@@ -149,4 +184,21 @@ Treatment: **warn** = a warning with Acknowledge, then the action proceeds and t
 
 ## Checks and defects, exit lines
 
-Not run yet (inventory only).
+- Each pull request was checked on local PostgreSQL 16 + PostGIS and in CI: typecheck, the whole unit suite (6,500+ tests), the area's integration files, the touched end-to-end specs, the pixel gate and canvas checks, words, secrets, licences and constants. Every pull request was green on its last head, with main merged in, before it was marked ready.
+- Each converted stop has tests for the warning shown with nothing written, the action allowed after Acknowledge, and the acknowledgement recorded (`warning_ack`, and the job's History when there is a job).
+- **Defects found by review and fixed in the same pull requests:**
+  - a retried merge asked again;
+  - a merge did not lock its whole group;
+  - an edit hit a cleared contact point;
+  - a retire refusal came after the warning;
+  - a retired territory came back by an edit;
+  - a long idempotency key overflowed the acknowledgement's subject;
+  - a pick-up order changed to delivery claimed a lien day;
+  - lien-clock inputs were made acknowledgeable (reverted).
+- **Local-only failures, not reproduced in CI:** tests that open extra database logins failed when several worktrees shared one database cluster. Each passed when re-run alone on a fresh database.
+- Exit lines: none of the rev 17 exit lines was re-run by this lane beyond the suites above.
+
+## Wall clock, waits, cost
+
+- Wall clock: about 2026-12-16 01:20 to 06:00 UTC.
+- Provider wait, user wait and cost: not measured.

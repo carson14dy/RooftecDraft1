@@ -19,7 +19,7 @@ A resend with Acknowledge is not a reused idempotency key: each request hash is 
 
 ## The stops (115 rows)
 
-Treatment: **warn** = a warning with Acknowledge, then the action proceeds and the acknowledgement is recorded; **say what to add** = exception 3, an impossible action, whose warning names what to add (no proceed path); **store design first** = the warning needs a decision on what a derived quantity stores before it converts; **check** = read before converting, it may be a concurrency check (kept).
+Treatment: **warn** = a warning with Acknowledge, then the action proceeds and the acknowledgement is recorded; **say what to add** = exception 3, an impossible action, whose warning names what to add (no proceed path); **store design first** = the warning needs a decision on what a derived quantity stores before it converts. The two rows first marked "check" (they might have been concurrency checks) were read on 2026-12-16; how each is treated is noted on its row.
 
 | Where | Today | What it stops | Treatment |
 |---|---|---|---|
@@ -38,7 +38,7 @@ Treatment: **warn** = a warning with Acknowledge, then the action proceeds and t
 | `app/routes/project-studio-import.tsx:528` | button disabled={busy |  | warn |
 | `db/migrations 020_work_day.sql:41` | RT409 not_executed "work days are logged on an executed agreement" | DB backstop of work-day proposal:97 | warn |
 | `db/migrations/020_work_day.sql:44` | check_violation "a work day is between the executed day and today ... (CLK-1)" | logging a work day outside executed-to-today window | warn |
-| `db/migrations/029_production.sql:268` | RT409 schedule_moved site review on cancelled entry | backstop of production:467 | check: concurrency or rule |
+| `db/migrations/029_production.sql:268` | RT409 schedule_moved site review on cancelled entry | backstop of production:467 | warn on a cancelled install entry; a superseded entry stays a concurrency check (kept) |
 | `db/migrations/029_production.sql:343` | RT409 not_executed "a work order is written on an executed agreement" | writing a work order before execution | warn |
 | `db/migrations/029_production.sql:83` | check_violation reschedule_reason | DB backstop of production:281 | warn |
 | `db/migrations/029_production.sql:97` | RT409 crew_inactive | scheduling an inactive crew member | warn |
@@ -47,7 +47,7 @@ Treatment: **warn** = a warning with Acknowledge, then the action proceeds and t
 | `db/migrations/030_materials_costs.sql:497` | raise substitution_exceeds_wrong | blocks more substitutions than wrong units | warn; store design first |
 | `db/migrations/030_materials_costs.sql:500` | raise return_exceeds_delivered | blocks returning more than delivered/accepted | warn; store design first |
 | `db/migrations/031_readiness.sql:314,325,346` | RT409 not_ready:<line>:<code> | DB backstop of readiness:317 (same non-GATES2 lines) | warn |
-| `db/migrations/031_readiness.sql:349` | RT409 readiness_moved: work order or install entry missing | DB backstop of readiness:320 | check: concurrency or rule |
+| `db/migrations/031_readiness.sql:349` | RT409 readiness_moved: work order or install entry missing | DB backstop of readiness:320 | warn (a missing record, not concurrency; read 2026-12-16) |
 | `db/migrations/032_closeout_callback.sql:343` | RT409 punch_open | DB backstop of closeout.ts punch_open | warn |
 | `db/migrations/032_closeout_callback.sql:368` | RT409 physical_missing | DB backstop of closeout physical_missing | warn |
 | `db/migrations/032_closeout_callback.sql:459` | RT409 physical_missing: the certificate waits for physical completion | DB backstop of closeout-documents:276 | warn |
@@ -137,7 +137,7 @@ Treatment: **warn** = a warning with Acknowledge, then the action proceeds and t
 | `db/migrations/032_closeout_callback.sql:308` | raise completed_on_before_work | a completion day before the first work day | warn |
 | `db/migrations/032_closeout_callback.sql:318` | raise completed_on_before_start | a completion day before the job began | warn |
 | `db/migrations/032_closeout_callback.sql:338` | raise missing_stage_photo (the database twin of closeout.ts) | closeout with a stage that has no synced photo | warn |
-| `app/pages/settings/SettingsPage.tsx:270` | the City file picker offers .xlsx, the page refuses anything but .csv | a City export file in another format | say what is wrong (the picker and the message agree) |
+| `app/pages/settings/SettingsPage.tsx:270` | the City file picker offers .xlsx, the page refuses anything but .csv | a City export file in another format | already says what is wrong and what to do ("Save it as CSV and choose it again"); the picker's .xlsx comes from the pinned design, left as is |
 
 ## Choices made for Carson ("just do recommended")
 

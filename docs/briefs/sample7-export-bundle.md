@@ -31,7 +31,7 @@ The coordinator's recommended design (Carson's standing "just do recommended") i
 - One read-only repeatable-read transaction for all the records (a consistent snapshot); the export's own audit row is written after, in its own transaction.
 - Deterministic: tables, rows and files in a fixed order; zip entry times are the export time; two exports of unchanged data differ only in bundle.json's export id and time.
 - Streams: one job at a time; blob bytes are streamed and hashed as written. A bundle past the zip's 4 GB limit (no ZIP64) is refused before it starts, in plain words ("choose fewer projects").
-- Privacy: the Owner/Admin's own view through `withTenant` and row-level security; no auth table, session, password hash, two-factor value or link token reaches the bundle (a test asserts it). Members' private notes, tasks and lists stay out (PRIVATE_TABLES).
+- Privacy: the Owner/Admin's own view through `withTenant` and row-level security; no auth table, session, password hash, two-factor value or link token reaches the bundle (a test asserts it). The exporting member's own notes, tasks and lists on the job come in; other members' private notes, tasks and lists, and notifications, stay out. The job's step log (project_step_entered) comes in. Token-hash keys are stripped from audit and jsonb values at any depth.
 - Sample selection reads `project.sample`; nothing counts on twelve.
 - No migration in part 1. No new dependency (fflate is already used).
 - Tests use the sample job or synthetic data; no zip is committed.

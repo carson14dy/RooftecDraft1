@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import type { Writable } from "node:stream";
 
@@ -23,8 +25,9 @@ import { GRANDCHILD_TABLES, GRANDCHILDREN, historyOf, PRIVATE_TABLES } from "./p
  *
  * Which rows belong to a job: the project row; rows with its project_id; the grandchild tables of project-history.ts; rows of the job's
  * property (and of its building) that belong to no other job; then every row those point at through a foreign key, to a fixpoint. The
- * company, the auth tables, members (they become `people`) and the private notes tables never come in. A table or column the request
- * login cannot read, and the link token hashes, are left out and named in leftOut.
+ * company, the auth tables, members (they become `people`) and the notifications never come in. The exporting person's OWN notes, tasks and lists
+ * on the job do (never another member's: MEMBER_TABLES, filtered by membership_id in every read). The job's step log (project_step_entered) comes in
+ * too, though the History screen leaves it out. A table or column the request login cannot read, and the link token hashes, are left out and named in leftOut.
  */
 
 export const BUNDLE_FORMAT = "rooftec-bundle/1";
@@ -98,6 +101,41 @@ const MEDIA_EXT: Record<string, string> = {
   "application/json": "json",
 };
 export const extOf = (mediaType: unknown): string => (typeof mediaType === "string" ? (MEDIA_EXT[mediaType] ?? fileExtensionOf(mediaType)) : "bin");
+
+/** A value with every secret key (NEVER: the link token hashes) removed at any depth; `hit` says whether one was. Used on audit before/after and jsonb cells. */
+export function withoutSecrets(v: unknown): { value: unknown; hit: boolean } {
+  if (Array.isArray(v)) {
+    const parts = v.map(withoutSecrets);
+    return { value: parts.map((p) => p.value), hit: parts.some((p) => p.hit) };
+  }
+  if (v !== null && typeof v === "object" && !(v instanceof Date) && !Buffer.isBuffer(v)) {
+    let hit = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (NEVER.has(k)) {
+        hit = true;
+        continue;
+      }
+      const r = withoutSecrets(x);
+      hit ||= r.hit;
+      out[k] = r.value;
+    }
+    return { value: out, hit };
+  }
+  return { value: v, hit: false };
+}
+
+/** The app version the manifest names: the GIT_SHA the image was built with, else the package's own version (server/health.ts reports none). */
+export function appVersion(): string {
+  if (process.env.GIT_SHA) return process.env.GIT_SHA;
+  try {
+    const v = (JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as { version?: unknown }).version;
+    if (typeof v === "string" && v) return v;
+  } catch {
+    /* no package.json beside the server */
+  }
+  return "unknown";
+}
 
 const keyOf = (row: Row): string => (row.id !== undefined && row.id !== null ? String(row.id) : stableJson(row));
 /** Rows in a fixed order: by id as text (a table with no id: by its own JSON). */
@@ -262,17 +300,25 @@ interface Schema {
   fks: Map<string, Fk[]>;
 }
 
-const NEVER_TABLE = (t: string) => t.startsWith("auth_") || ["company", "membership", "audit_event", "schema_migrations", "spatial_ref_sys", "tenant_key"].includes(t) || PRIVATE_TABLES.includes(t);
+/** Members' own tables: row-level security shows the whole company's rows, so every read of these adds `membership_id = <the exporting person's membership>`. */
+const MEMBER_TABLES = new Set(["tool_note", "tool_task", "tool_list"]);
+/**
+ * project-history.ts keeps PRIVATE_TABLES out of the History screen. The bundle holds more than History: the step log is the job's own record, and the
+ * exporting person's own notes, tasks and lists are read (MEMBER_TABLES). What stays out of the bundle is the rest: today only `notification`.
+ */
+const BUNDLE_PRIVATE = PRIVATE_TABLES.filter((t) => t !== "project_step_entered" && !MEMBER_TABLES.has(t));
+const NEVER_TABLE = (t: string) => t.startsWith("auth_") || ["company", "membership", "audit_event", "schema_migrations", "spatial_ref_sys", "tenant_key"].includes(t) || BUNDLE_PRIVATE.includes(t);
 /** Parent rows and the child tables that hang off them with no project_id of their own. */
 const CHILDREN: ReadonlyArray<{ parent: string; child: string; col: string }> = [
   { parent: "contact", child: "contact_point", col: "contact_id" },
   { parent: "structure", child: "roof_section", col: "structure_id" },
   { parent: "studio_import", child: "studio_import_line", col: "import_id" },
   { parent: "studio_import", child: "studio_import_estimate", col: "import_id" },
+  { parent: "studio_import_line", child: "studio_import_confirmation", col: "line_id" },
 ];
 /** Binary cells that are signed papers go to signatures/. */
 const SIGNED_FILES = new Set(["agreement_return_file", "change_order_return_file", "quote_signed_copy"]);
-const PRIVATE_LEFT_OUT: LeftOut = { what: "members' private notes, tasks and lists", why: "they belong to each member, not to the job" };
+const PRIVATE_LEFT_OUT: LeftOut = { what: "other members' private notes, tasks and lists", why: "they belong to each member, not to the job; the exporting person's own are in records" };
 const SIGNATURE_TABLES = ["agreement_signature", "agreement_signer", "agreement_return_file", "change_order_return_file", "quote_signed_copy", "evidence"];
 
 async function loadSchema(c: pg.PoolClient): Promise<Schema> {
@@ -357,7 +403,7 @@ interface Collected {
   leftOut: Map<string, LeftOut>;
 }
 
-async function collectJob(c: pg.PoolClient, S: Schema, projectId: string): Promise<Collected> {
+async function collectJob(c: pg.PoolClient, S: Schema, projectId: string, membershipId: string): Promise<Collected> {
   const records = new Records();
   const userIds = new Set<string>();
   const membershipIds = new Set<string>();
@@ -369,8 +415,10 @@ async function collectJob(c: pg.PoolClient, S: Schema, projectId: string): Promi
     const t = S.tables.get(table);
     if (!t) return;
     if (!t.cols.length) return void unreadable(table);
-    const sql = `select ${t.cols.map(selectExpr).join(", ")} from "${table}" where ${where}`;
-    for (const row of (await c.query<Row>(sql, params)).rows) if (records.add(table, row)) fresh.push([table, row]);
+    // A member's private table: only the exporting person's own rows, whatever the caller asked for.
+    const own = MEMBER_TABLES.has(table) ? ` and "membership_id" = $${params.length + 1}::uuid` : "";
+    const sql = `select ${t.cols.map(selectExpr).join(", ")} from "${table}" where (${where})${own}`;
+    for (const row of (await c.query<Row>(sql, own ? [...params, membershipId] : params)).rows) if (records.add(table, row)) fresh.push([table, row]);
   };
   const has = (table: string, col: string) => S.tables.get(table)?.all.some((x) => x.name === col) ?? false;
   const udtOf = (table: string, col: string) => S.tables.get(table)?.cols.find((x) => x.name === col)?.udt;
@@ -462,7 +510,7 @@ interface JobOut {
 const cellStr = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
 async function writeJob(c: pg.PoolClient, S: Schema, deps: BundleDeps, actor: Actor, zip: ZipWriter, projectId: string): Promise<JobOut> {
-  const { project, property: ownProperty, records, userIds, membershipIds, leftOut } = await collectJob(c, S, projectId);
+  const { project, property: ownProperty, records, userIds, membershipIds, leftOut } = await collectJob(c, S, projectId, actor.membershipId);
   const jobNumber = Number(project.job_number);
   const dir = projectDir(jobNumber);
   const changed: string[] = [];
@@ -472,13 +520,22 @@ async function writeJob(c: pg.PoolClient, S: Schema, deps: BundleDeps, actor: Ac
   // Binary cells: the signed papers to signatures/, any other to files/<table>/.
   const columns: Record<string, Record<string, string>> = {};
   const outRecords: Record<string, Row[]> = {};
+  let secretsCut = false;
   for (const table of records.names()) {
     const tb = S.tables.get(table)!;
     columns[table] = Object.fromEntries(tb.cols.map((k) => [k.name, k.udt]));
     const bytea = tb.cols.filter((k) => k.udt === "bytea");
+    const json = tb.cols.filter((k) => k.udt === "jsonb" || k.udt === "json");
     const rows: Row[] = [];
     for (const row of records.rows(table)) {
       const copy: Row = { ...row };
+      for (const col of json) {
+        const cleaned = withoutSecrets(row[col.name]);
+        if (cleaned.hit) {
+          copy[col.name] = cleaned.value;
+          secretsCut = true;
+        }
+      }
       for (const col of bytea) {
         const v = row[col.name];
         if (v === null || v === undefined) continue;
@@ -495,7 +552,7 @@ async function writeJob(c: pg.PoolClient, S: Schema, deps: BundleDeps, actor: Ac
   for (const table of records.names()) {
     const tb = S.tables.get(table)!;
     for (const k of tb.all) {
-      if (NEVER.has(k.name)) note(`${table}.${k.name}`, "a link token hash: a secret that never leaves the server");
+      if (NEVER.has(k.name)) note(`${table}: a link token hash column`, "a secret that never leaves the server");
       else if (!tb.cols.some((x) => x.name === k.name)) note(`${table}.${k.name}`, "the app's database login cannot read it");
     }
   }
@@ -608,12 +665,15 @@ async function writeJob(c: pg.PoolClient, S: Schema, deps: BundleDeps, actor: Ac
     for (const side of ["before", "after"] as const) {
       const v = a[side];
       if (v && typeof v === "object") {
-        const o = { ...(v as Record<string, unknown>) };
-        for (const k of Object.keys(o)) if (NEVER.has(k) || tb?.all.some((x) => x.name === k && x.udt === "bytea")) delete o[k];
+        const cleaned = withoutSecrets(v);
+        if (cleaned.hit) secretsCut = true;
+        const o = { ...(cleaned.value as Record<string, unknown>) };
+        for (const k of Object.keys(o)) if (tb?.all.some((x) => x.name === k && x.udt === "bytea")) delete o[k];
         a[side] = o;
       }
     }
   }
+  if (secretsCut) note("link token hashes inside audit rows and JSON cells", "secrets that never leave the server; the keys are removed, the rest of the row is kept");
   const people: Array<{ id: string; name: string; role: string; membershipIds: string[] }> = [];
   if (ids.size) {
     const named = new Map((await c.query<{ user_id: string; name: string }>("select user_id, name from company_member_names() where user_id = any($1)", [[...ids]])).rows.map((r) => [r.user_id, r.name]));
@@ -718,7 +778,7 @@ Conventions
   A binary cell in records is { "$file": "<path inside the job's folder>", "sha256": "...", "bytes": n }.
   A geography cell is EWKT text (for example SRID=4326;POINT(-113.99 46.87)). A time is ISO 8601 in UTC. A whole number that may be large
   (cents, bytes of a bigint column) is text. A value the app does not know is null, never zero.
-  Columns that are secrets (link token hashes) are not in the bundle; leftOut names them. Members' private notes, tasks and lists are not either.
+  Columns that are secrets (link token hashes) are not in the bundle; leftOut names them. Other members' private notes, tasks and lists are not either (the exporting person's own on the job are in records).
 
 How to load it
   Loading a bundle into a local Rooftec (node server/cli.js import-bundle) comes in part 2 of this work and is not built yet.
@@ -760,7 +820,7 @@ export async function writeBundle(deps: BundleDeps, actor: Actor, choice: Bundle
       // folder will hold, property-level files included. The zip writer's own limit is the last word (documents rendered on request are not counted here).
       let total = 0;
       for (const p of chosen) {
-        const { records } = await collectJob(c, S, p.id);
+        const { records } = await collectJob(c, S, p.id, actor.membershipId);
         for (const table of records.names()) {
           const bytea = S.tables.get(table)!.cols.filter((k) => k.udt === "bytea").map((k) => k.name);
           for (const row of records.rows(table)) total += bytesOfRow(table, row, bytea);
@@ -791,7 +851,7 @@ export async function writeBundle(deps: BundleDeps, actor: Actor, choice: Bundle
         const manifest = {
           format: BUNDLE_FORMAT,
           schemaVersion,
-          appVersion: opts.appVersion ?? process.env.GIT_SHA ?? "unknown",
+          appVersion: opts.appVersion ?? appVersion(),
           exportId: randomUUID(),
           exportedAt: now.toISOString(),
           company: { name: company?.name ?? null, time_zone: company?.time_zone ?? null },

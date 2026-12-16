@@ -5,7 +5,7 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 
 import { HttpError } from "../../server/authorize";
-import { assertFits, bytesOfRow, csvOf, documentFileName, extOf, fileCell, manifestFiles, projectDir, safeSegment, sortedRows, stableJson, ZipWriter } from "../../server/bundle-export";
+import { appVersion, assertFits, bytesOfRow, csvOf, documentFileName, extOf, fileCell, manifestFiles, projectDir, safeSegment, sortedRows, stableJson, withoutSecrets, ZipWriter } from "../../server/bundle-export";
 
 // The project bundle's pure parts (docs/briefs/sample7-export-bundle.md): names, the $file cell, stable JSON, ordering, the size refusal, the zip writer.
 
@@ -136,5 +136,26 @@ describe("what a collected row puts in the zip", () => {
     expect(bytesOfRow("estimate_document", { pdf: Buffer.alloc(9) }, ["pdf"])).toBe(18);
     expect(bytesOfRow("agreement_return_file", { file: Buffer.alloc(9) }, ["file"])).toBe(9);
     expect(bytesOfRow("contact", { id: "a" }, [])).toBe(0);
+  });
+});
+
+describe("secrets inside JSON", () => {
+  it("removes the link token hashes at any depth and says whether it did", () => {
+    const r = withoutSecrets({ a: 1, token_sha256: "x", n: { token_hash: "y", ok: [{ token_sha256: "z", keep: 2 }] } });
+    expect(r).toEqual({ value: { a: 1, n: { ok: [{ keep: 2 }] } }, hit: true });
+    expect(withoutSecrets({ a: [1, { b: null }] })).toEqual({ value: { a: [1, { b: null }] }, hit: false });
+    expect(withoutSecrets(null)).toEqual({ value: null, hit: false });
+  });
+  it("names an app version: the build's GIT_SHA, else the package's version", () => {
+    const old = process.env.GIT_SHA;
+    try {
+      process.env.GIT_SHA = "abc123";
+      expect(appVersion()).toBe("abc123");
+      delete process.env.GIT_SHA;
+      expect(appVersion()).toMatch(/^\d+\.\d+\.\d+/);
+    } finally {
+      if (old === undefined) delete process.env.GIT_SHA;
+      else process.env.GIT_SHA = old;
+    }
   });
 });

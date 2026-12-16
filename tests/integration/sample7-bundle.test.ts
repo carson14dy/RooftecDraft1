@@ -54,6 +54,13 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
     } finally {
       setSampleHouseDir(null);
     }
+    // Private notes and tasks on the main sample job: the Owner's own (in the bundle) and a second member's (never in it).
+    const job = (await q("select p.id from project p join property pr on pr.id = p.property_id where p.sample and pr.address_line = '107 Sample Ct'"))[0].id as string;
+    for (const [m, tag] of [[w.ownerA, "owner"], [w.estimatorA, "estimator"]] as const) {
+      const list = (await q("insert into tool_list (company_id, membership_id, name) values ($1, $2, $3) returning id", [w.companyA, m.membershipId, `${tag} list`]))[0].id as string;
+      await q("insert into tool_task (company_id, membership_id, list_id, project_id, title) values ($1, $2, $3, $4, $5)", [w.companyA, m.membershipId, list, job, `${tag} task`]);
+      await q("insert into tool_note (company_id, membership_id, project_id, title, body) values ($1, $2, $3, $4, $5)", [w.companyA, m.membershipId, job, `${tag} note`, `${tag} private body`]);
+    }
   }, 300_000);
   afterAll(async () => {
     setSampleHouseDir(null);
@@ -168,9 +175,9 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
     expect(project.history).toEqual(route.body.history);
   }, 120_000);
 
-  it("holds no auth table, session, password hash, two-factor value or link token, and the Owner's private notes stay out", async () => {
+  it("holds no auth table, session, password hash, two-factor value or link token, and no other member's private notes", async () => {
     const files = unzip((await download(w.ownerA)).bytes);
-    const banned = /^(auth_.*|session|account|verification|two_factor|membership|company|tool_note|tool_task|tool_list|notification)$/;
+    const banned = /^(auth_.*|session|account|verification|two_factor|membership|company|notification)$/;
     const secretKeys = new Set(["token_sha256", "token_hash", "password", "passwordHash", "twoFactorSecret", "backupCodes", "secret"]);
     const walk = (v: unknown, path: string) => {
       if (Array.isArray(v)) return v.forEach((x) => walk(x, path));
@@ -193,8 +200,46 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
     expect(jobs).toBeGreaterThan(1);
     // The link token hash is left out and named, wherever the table is in a job.
     const named = JSON.stringify(json(files, "bundle.json").leftOut);
-    expect(named).toMatch(/private notes/);
+    expect(named).toMatch(/other members' private notes, tasks and lists/);
   }, 60_000);
+
+  it("holds the Owner's own notes, tasks and lists on a job, never a second member's, and the job's step log", async () => {
+    const files = unzip((await download(w.ownerA)).bytes);
+    const main = (await q("select p.id, p.job_number from project p join property pr on pr.id = p.property_id where p.sample and pr.address_line = '107 Sample Ct'"))[0];
+    const project = json(files, `projects/P-${main.job_number}/project.json`);
+    // The Owner's own notes on the job: the one the sample job made and the one added here, and nobody else's.
+    expect(project.records.tool_note.map((r: { title: string }) => r.title).sort()).toEqual(["Sample: what this job is", "owner note"]);
+    expect(project.records.tool_task.map((r: { title: string }) => r.title)).toContain("owner task");
+    expect(project.records.tool_list.map((r: { name: string }) => r.name)).toContain("owner list");
+    for (const t of ["tool_note", "tool_task", "tool_list"]) for (const r of project.records[t]) expect(r.membership_id).toBe(w.ownerA.membershipId);
+    const everything = [...Object.values(files)].map((b) => Buffer.from(b).toString("utf8")).join("\n");
+    expect(everything).not.toContain("estimator private body");
+    expect(everything).not.toContain("estimator note");
+    expect(everything).not.toContain("estimator task");
+    expect(project.records.notification).toBeUndefined();
+    expect(project.records.project_step_entered.length).toBe((await q("select count(*)::int as n from project_step_entered where project_id = $1", [main.id]))[0].n);
+  }, 60_000);
+
+  it("holds, for every table with a project_id, as many rows of each sample job as the database does (the Owner's own private rows only, no notifications)", async () => {
+    const files = unzip((await download(w.ownerA)).bytes);
+    const manifest = json(files, "bundle.json");
+    const tables = (await q("select c.relname as t from pg_class c join pg_attribute a on a.attrelid = c.oid where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p') and a.attname = 'project_id' and a.attnum > 0 and not a.attisdropped order by 1")).map((r) => r.t as string);
+    expect(tables).toEqual(expect.arrayContaining(["photo", "estimate_version", "project_step_entered", "tool_note", "tool_task"]));
+    const checked: string[] = [];
+    for (const p of manifest.projects as Array<{ projectId: string; path: string }>) {
+      const project = json(files, `${p.path}/project.json`);
+      const named = new Set((project.leftOut as Array<{ what: string }>).map((l) => l.what));
+      for (const t of tables) {
+        if (t === "notification" || named.has(`table ${t}`)) continue;
+        const mine = ["tool_note", "tool_task"].includes(t) ? " and membership_id = $2" : "";
+        const inDb = (await q(`select count(*)::int as n from "${t}" where project_id = $1${mine}`, mine ? [p.projectId, w.ownerA.membershipId] : [p.projectId]))[0].n as number;
+        const inBundle = ((project.records[t] ?? []) as Array<{ project_id?: string }>).filter((r) => r.project_id === p.projectId).length;
+        expect(inBundle, `${p.path}: ${t}`).toBe(inDb);
+        if (inDb > 0) checked.push(t);
+      }
+    }
+    expect(checked.length).toBeGreaterThan(10);
+  }, 120_000);
 
   it("holds the same bytes twice, except bundle.json's export id and time; each export leaves its own audit row", async () => {
     const before = (await q("select count(*)::int as n from audit_event where action = 'export' and table_name = 'export' and after ->> 'bundle' = 'true'"))[0].n as number;
@@ -208,7 +253,12 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
     const strip = (m: Record<string, unknown>) => ({ ...m, exportId: null, exportedAt: null });
     expect(strip(json(b, "bundle.json"))).toEqual(strip(json(a, "bundle.json")));
     expect(json(b, "bundle.json").exportId).not.toBe(json(a, "bundle.json").exportId);
-    const after = await q("select after from audit_event where action = 'export' and table_name = 'export' and after ->> 'bundle' = 'true' order by id");
+    // The route writes the audit row just after the last byte, so it may land a moment after the download resolves.
+    let after = await q("select after from audit_event where action = 'export' and table_name = 'export' and after ->> 'bundle' = 'true' order by id");
+    for (let i = 0; i < 50 && after.length - before < 2; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      after = await q("select after from audit_event where action = 'export' and table_name = 'export' and after ->> 'bundle' = 'true' order by id");
+    }
     expect(after.length - before).toBe(2);
     const last = after.at(-1)!.after;
     expect(last).toMatchObject({ bundle: true, scope: "sample", projects: json(a, "bundle.json").projects.length, files: Object.keys(a).length });
@@ -322,6 +372,7 @@ describe.skipIf(!hasDatabase)("sample 7: a job signed with a returned file", () 
     expect(manifest.projects).toHaveLength(1);
     const dir: string = manifest.projects[0].path;
     const read = (path: string) => JSON.parse(Buffer.from(files[path]!).toString("utf8"));
+    const text = (path: string) => Buffer.from(files[path]!).toString("utf8");
 
     // The database's own bytes of the returned file.
     const rows = await q("select id, bytes, sha256 from agreement_return_file where agreement_id = $1", [agreement.id]);
@@ -364,6 +415,12 @@ describe.skipIf(!hasDatabase)("sample 7: a job signed with a returned file", () 
     }
     for (const f of manifest.files) expect(sha(files[f.path]!), f.path).toBe(f.sha256);
     expect(manifest.changedSinceUpload).toEqual([]);
+
+    // No secret anywhere in the job's project.json (records, audit before/after, history), though the job sent a signing link.
+    const wholeText = text(`${dir}/project.json`);
+    for (const secret of ["token_sha256", "token_hash", "password"]) expect(wholeText, secret).not.toContain(secret);
+    expect(JSON.stringify(manifest.leftOut)).toMatch(/link token hash/);
+    expect(manifest.appVersion).not.toBe("unknown");
   }, 120_000);
 });
 

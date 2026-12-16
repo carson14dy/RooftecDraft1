@@ -623,7 +623,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
 
   api.get("/projects/:id/measurements", route("measurement.read", async (req, _a, c) => {
     const project = await getProjectRef(c, idParam(req));
-    return { body: await measurementsView(c, project, await settingsFor(c)) };
+    return { body: await measurementsView(c, project, await settingsFor(c, project.id)) };
   }));
 
   /** Records one measurement (or answers its conflict): the body of POST /projects/:id/measurements, and each value of a batch. */
@@ -692,7 +692,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
     };
 
     const done = async (id: string, status: number) => {
-      const view = await measurementsView(c, project, await settingsFor(c));
+      const view = await measurementsView(c, project, await settingsFor(c, project.id));
       const st = view.structures.find((s) => s.id === structureId)!;
       const { rows } = await c.query<MeasurementDbRow>(`select ${MEASUREMENT_JSON} as m from measurement m where m.id = $1`, [id]);
       const row = (rows[0] as unknown as { m: MeasurementDbRow }).m;

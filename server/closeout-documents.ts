@@ -27,6 +27,7 @@ import { getProjectRef } from "./measurements";
 import { agreementPropertyText, customerDocumentFacts, NUMBER_UNSET_REASON } from "./payment-documents";
 import { idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { SAMPLE_PRICES_NOTE, projectIsSample } from "./sample-prices";
 
 /**
  * The completion certificate, the warranty records and the warranty document (T15, migration 032; section 8, R8, S49).
@@ -240,6 +241,8 @@ export function registerCloseoutDocumentRoutes(api: express.Router, route: Route
     const supersedesId = optionalUuid(b, "supersedesId");
     const requestSha256 = sha256Hex(canonicalJson({ projectId: project.id, kind, supersedesId }));
     await lockCloseout(c, project.id);
+    // A sample job's papers carry the SAMPLE-prices line, as its quote does (sample 2c); a real job's bytes are unchanged.
+    const sampleNote = (await projectIsSample(c, project.id)) ? SAMPLE_PRICES_NOTE : undefined;
     const prior = await c.query<DocRow>(`${DOC_SELECT} where idempotency_key = $1`, [key]);
     if (prior.rows[0]) {
       if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
@@ -288,7 +291,7 @@ export function registerCloseoutDocumentRoutes(api: express.Router, route: Route
         }),
       );
       doc = built;
-      pdf = building(() => renderCompletionCertificatePdf(built));
+      pdf = building(() => renderCompletionCertificatePdf(built, sampleNote));
     } else {
       const wr = (await c.query<RecordRow>(
         `${RECORD_SELECT} x where not exists (select 1 from warranty_record n where n.company_id = x.company_id and n.supersedes_id = x.id) and x.project_id = $1`,
@@ -316,7 +319,7 @@ export function registerCloseoutDocumentRoutes(api: express.Router, route: Route
         }),
       );
       doc = built;
-      pdf = building(() => renderWarrantyPdf(built));
+      pdf = building(() => renderWarrantyPdf(built, sampleNote));
     }
     const unprintable = closeoutUnprintable(doc);
     if (unprintable.length > 0) {

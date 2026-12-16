@@ -302,8 +302,8 @@ test("9. deposit: nothing can be recorded until the agreement is executed", asyn
 
 test("10. sample job: the Owner adds sample 2's Missoula job, walks it from the lead to the held deposit, and removes it", async () => {
   // Sample 2's job (107 Sample Ct, P-90001, fictional people) arrives with its lead, inspection finding, studio measurements, photos and
-  // quote version 1 waiting for approval (total unknown: PRC-3 unset). The fresh lead above covers the steps that create; here the Owner
-  // takes the sample from approval to the held deposit.
+  // quote version 1, approved with a known total from SAMPLE prices (sample 2c). The fresh lead above covers the steps that create; here the Owner
+  // takes the sample from acceptance to the held deposit.
   await page.goto("/account/practice-job");
   await page.getByRole("button", { name: "Add sample job" }).click();
   await expect(page.locator("body")).toContainText("The sample job is in your account", { timeout: 60_000 });
@@ -322,15 +322,13 @@ test("10. sample job: the Owner adds sample 2's Missoula job, walks it from the 
   await expect(page.locator("body")).toContainText("27.04");
 
   await tab("quote");
-  await expect(page.locator("body")).toContainText("Blocks: customer pitch add-on amount unset (PRC-3)");
-  await expect(page.locator("body")).toContainText("Total: not set");
-  await page.getByRole("button", { name: /Or set a final price yourself/ }).click();
-  await page.locator("#pg-f-price").fill("13250");
-  await page.locator("#pg-f-until").fill(UNTIL_TYPED);
-  await page.getByRole("button", { name: "Approve with this price…" }).click();
-  await dialog().getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(dialog()).toHaveCount(0);
-  await expect(page.locator("body")).toContainText("Total: $13,250.00");
+  // Sample 2c: the sample job is priced from SAMPLE prices (made up, not Carson's rates), so version 1 is already approved with a known total,
+  // and every place the price shows says SAMPLE, the customer copy included.
+  await expect(page.locator("body")).toContainText("Approved by Walk Owner");
+  await expect(page.locator("body")).toContainText("Total $11,492.00 (SAMPLE prices)");
+  await expect(page.locator("body")).toContainText("Roof replacement quote (SAMPLE prices: not a real quote)");
+  await expect(page.locator("body")).not.toContainText("Blocks: customer pitch add-on amount unset (PRC-3)");
+  await expect(page.locator("body")).not.toContainText("Total: not set");
   await page.getByRole("button", { name: /Record acceptance/ }).click();
   await dialog().getByText("In person").click();
   await dialog().getByRole("button", { name: "Record acceptance", exact: true }).click();

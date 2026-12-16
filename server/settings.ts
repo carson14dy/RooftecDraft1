@@ -24,6 +24,7 @@ import {
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import type { Handler } from "./http";
 import { ratesOf } from "./rates";
+import { settingsOfProject, settingsOfVersion } from "./sample-prices";
 
 /**
  * The settings store (A18; plan 1.4c). docs/spec/constants.md stays the signed list. A value typed in the app (setting_value, migration 043)
@@ -42,7 +43,8 @@ import { ratesOf } from "./rates";
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
-export type SettingsFor = (c: pg.PoolClient) => Promise<EngineSettings>;
+/** The engine settings for a project (sample 2c): the SAMPLE set for a sample job, else the company's effective settings (or the test seam). The project is always named. */
+export type SettingsFor = (c: pg.PoolClient, projectId: string) => Promise<EngineSettings>;
 
 /** The company's default settings as of a time (A31a): the signed list plus the typed company values, no custom price. */
 export type DefaultsAsOf = (c: pg.PoolClient, versionId: string) => Promise<EngineSettings>;
@@ -92,16 +94,18 @@ export async function storedLegal(c: pg.PoolClient, columnName: string | null = 
 }
 
 /** The engine settings for this company, for a new draft or a new quote version. */
-export const effectiveEngineSettings: SettingsFor = async (c) => {
-  const { typed, custom } = await storedValues(c);
-  return settingsFromConstants(effectiveConstants(typed, custom));
-};
+export const effectiveEngineSettings: SettingsFor = (c, projectId) =>
+  settingsOfProject(c, projectId, async () => {
+    const { typed, custom } = await storedValues(c);
+    return settingsFromConstants(effectiveConstants(typed, custom));
+  });
 
 /**
  * The test seam's settings with this company's stored custom prices on top, so a custom price reaches a new draft in a world whose
  * settings are synthetic. Only the lines a custom price names are replaced; with none stored the seam's object is returned as it is.
  */
-export const seamSettingsFor = (base: EngineSettings): SettingsFor => async (c) => {
+export const seamSettingsFor = (base: EngineSettings): SettingsFor => (c, projectId) => settingsOfProject(c, projectId, () => seamCustomOnTop(c, base));
+const seamCustomOnTop = async (c: pg.PoolClient, base: EngineSettings): Promise<EngineSettings> => {
   const { custom } = await storedValues(c);
   if (Object.keys(custom).length === 0) return base;
   const eff = settingsFromConstants(effectiveConstants({}, custom));
@@ -125,7 +129,8 @@ export const seamSettingsFor = (base: EngineSettings): SettingsFor => async (c) 
  * What a custom price is compared with on the changed-price list: constants.md plus the company list (setting_value rows made at or
  * before the version's creation, newest per line; the table is append-only), with no custom price applied. A version's list reads at its preparation time.
  */
-export const defaultsAsOf: DefaultsAsOf = async (c, versionId) => {
+export const defaultsAsOf: DefaultsAsOf = (c, versionId) => settingsOfVersion(c, versionId, () => realDefaultsAsOf(c, versionId));
+const realDefaultsAsOf = async (c: pg.PoolClient, versionId: string): Promise<EngineSettings> => {
   const { rows } = await c.query<{ constant_id: string; v: string | null }>(
     "select distinct on (constant_id) constant_id, value as v from setting_value where created_at <= (select created_at from estimate_version where id = $1) order by constant_id, seq desc",
     [versionId],
@@ -135,7 +140,7 @@ export const defaultsAsOf: DefaultsAsOf = async (c, versionId) => {
 };
 
 /** The test seam's twin: its synthetic settings are the defaults, whatever custom prices are stored. */
-export const seamDefaultsAsOf = (base: EngineSettings): DefaultsAsOf => async () => base;
+export const seamDefaultsAsOf = (base: EngineSettings): DefaultsAsOf => (c, versionId) => settingsOfVersion(c, versionId, async () => base);
 
 export const entryOf = (id: string): SettingsListEntry => {
   const e = SETTINGS_LIST.find((x) => x.id === id);

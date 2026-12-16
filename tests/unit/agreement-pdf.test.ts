@@ -180,6 +180,26 @@ function renderElsewhere(env: Record<string, string>): { contract: Buffer; notic
 }
 
 describe("the agreement's PDFs (T13)", () => {
+  it("a sample job's papers print the SAMPLE line first, on the first page only; without a note the bytes are exactly the real paper's", () => {
+    const NOTE = "SAMPLE prices (synthetic test note)";
+    const paper = noticePaper({ ...noticeArgs(1, false), hash: sha });
+    const withNote = {
+      contract: renderContractPdf(contract(), NOTE),
+      notice: renderNoticePaperPdf(paper, AGREEMENT, notice().footer, "en", NOTE),
+      record: renderExecutionRecordPdf(record(), NOTE),
+    };
+    const plain = { contract: renderContractPdf(contract()), notice: renderNoticePaperPdf(paper, AGREEMENT, notice().footer), record: renderExecutionRecordPdf(record()) };
+    for (const kind of ["contract", "notice", "record"] as const) {
+      const p = pages(withNote[kind]);
+      expect(flat(p[0]!), kind).toContain(NOTE);
+      expect(flat(p.flat()).split(NOTE).length - 1, kind).toBe(1);
+      expect(flat(pages(plain[kind]).flat()), kind).not.toContain("SAMPLE");
+    }
+    // The notice does not gain a page: its first copy still starts on page 1.
+    expect(pages(withNote.notice)).toHaveLength(pages(plain.notice).length);
+    expect(Buffer.from(plain.contract).equals(Buffer.from(renderContractPdf(contract(), undefined)))).toBe(true);
+  });
+
   it("give identical bytes here and in a process at TZ=Pacific/Kiritimati, LANG=tr_TR.UTF-8, with no date in them", () => {
     const here = { contract: Buffer.from(renderContractPdf(contract())), notice: Buffer.from(noticePdf()), record: Buffer.from(renderExecutionRecordPdf(record())) };
     for (const env of [{ TZ: "Pacific/Kiritimati", LANG: "tr_TR.UTF-8", LC_ALL: "tr_TR.UTF-8" }, { TZ: "America/Chicago", LANG: "C", LC_ALL: "C" }] as Record<string, string>[]) {

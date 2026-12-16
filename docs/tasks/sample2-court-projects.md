@@ -8,7 +8,7 @@
 
 ## Checks and defects
 - `npm run typecheck`: passed. `npm test`: 6,568 passed, 5 skipped, 1 expected fail.
-- Integration (one process, a local PostgreSQL 16 with PostGIS): `sample-court-projects` 13 tests passed; `sample-job` 17, and with `sample-upgrade`, `sample-buildings`, `sample-records`, `sample-walk`, `sample-prices`, `sample-manifest`, `sample-city-joins`, `sample-totals`: passed (see the final run in the pull request).
+- Integration (one process, a local PostgreSQL 16 with PostGIS): all ten `sample-*` files, 88 tests, passed (`sample-court-projects` 13, `sample-job` 17, `sample-upgrade`, `sample-buildings`, `sample-records`, `sample-walk`, `sample-prices`, `sample-manifest`, `sample-city-joins`, `sample-totals`).
 - Playwright: `sample2-missoula-job`, `sample-walk-front` and `sample-walk-back` passed (the main job at lot 7 stays walkable).
 - Defects found while building: a duplicate "storm" step on the main lot's result (`main.steps` is lot 7's own array; unchanged, pre-existing, harmless); lot 6 cannot be priced (no tile system), recorded as a held quote, not worked around.
 - Expectations changed in existing tests (sample-job, sample-upgrade, the e2e page spec): eight sample projects became twelve, lots 2 to 4 lost their canvass statuses, the household step is now a job file, the files deleted by Remove rose from 125 to 163.

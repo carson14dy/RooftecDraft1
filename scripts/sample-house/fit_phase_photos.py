@@ -49,7 +49,9 @@ def main(argv=None):
         assert m.get("synthetic") is True and entry["manifest"] == f"lot-{m['lot']:02d}/manifest.json", entry
         lots.append(m)
     photos = [(m, p, Image.open(os.path.join(src, f"lot-{m['lot']:02d}", p["file"])).convert("RGB")) for m in lots for p in m["photos"]]
-    overhead = 200_000  # the manifests and the README
+    # The manifests (written with indent=1, as below) and the README count against the budget too.
+    overhead = sum(len(json.dumps(m, indent=1)) + 1 for m in lots) + len(json.dumps(index, indent=1)) + 20_000
+    print(f"manifests and README: {overhead / 1e6:.2f} MB", flush=True)
     choice = None
     for floor in (a.min_quality, min(QUALITIES)):
         for side in SIDES:
@@ -85,7 +87,8 @@ def main(argv=None):
         total += len(data)
         intr = p["camera"]["intrinsics"]
         sx, sy = w / p["width"], h / p["height"]
-        intr.update(width=w, height=h, fx=intr["fx"] * sx, fy=intr["fy"] * sy, cx=intr["cx"] * sx, cy=intr["cy"] * sy)
+        intr.update(width=w, height=h, fx=round(intr["fx"] * sx, 4), fy=round(intr["fy"] * sy, 4), cx=round(intr["cx"] * sx, 4),
+                    cy=round(intr["cy"] * sy, 4))
         p["width"], p["height"] = w, h
     for m in lots:
         with open(os.path.join(a.out, f"lot-{m['lot']:02d}", "manifest.json"), "w") as fh:

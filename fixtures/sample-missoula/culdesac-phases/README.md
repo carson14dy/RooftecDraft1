@@ -18,6 +18,13 @@ Sample 2 makes each home a sample project at its own stage (Carson, 2026-12-16),
   - A roll-off dumpster sits on boards in the drive (that lot's parked car is moved), with tarps over the front shrubs and a ladder at the front corner.
 - **After**, the day after: the new roof in the home's new colour, with ridge vent, caps, new valley metal, pipe boots and drip edge, and a clean yard.
 
+**The shot list is lot 7's phase list, cut to each home's features:**
+- a plain gable has no hip or valley close-up;
+- no home has lot 7's stove flue;
+- a home's AFTER set adds straight down and the accessory close-ups (pipe boot, gutter and drip edge, valley, hip and ridge caps).
+
+Lot 7's eight finished-house base views are not repeated: the AFTER sides, drone views and close-ups cover them.
+
 ## Files
 
 | File | What it is |

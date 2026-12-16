@@ -745,7 +745,7 @@ def main(argv=None):
     with open(os.path.join(out, "manifest.json"), "w") as fh:
         json.dump(index, fh, indent=1)
         fh.write("\n")
-    status(f"DONE {done}/{len(todo)} images, {len(plan)} shots in the manifests, in {time.time() - t0:.0f}s")
+    status(f"RENDERED {done}/{len(todo)} images, {len(plan)} shots in the manifests, in {time.time() - t0:.0f}s")
 
 
 if __name__ == "__main__":

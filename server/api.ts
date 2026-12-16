@@ -10,7 +10,8 @@ import { type Auth, hasEndedAccess, signInPoolOf, inviteUser, endNonOwnerSession
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, latestDisk, recentBackups, recentRestoreChecks } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
-import { getOwnerPool, withTenant } from "./db";
+import { type BundleChoice, recordBundleExport, writeBundle } from "./bundle-export";
+import { getOwnerPool, isUuid, withTenant } from "./db";
 import { registerSampleJobRoutes } from "./sample-job-routes";
 import type { RequestPool } from "./db-logins";
 import { registerDraftQuoteRoutes, resolveEngineSettings } from "./draft-quote";
@@ -549,6 +550,36 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
       // A client that went away is not a server error.
       if (res.headersSent) {
         if (!res.destroyed) console.error("export stream failed", error);
+        res.destroy();
+        return;
+      }
+      next(error);
+    }
+  });
+
+  // ---------- the project bundle (sample 7): one zip with everything the app holds for the chosen jobs; Owner/Admin ----------
+  // ?scope=sample|all (default sample), or repeated ?project=<id> to name jobs. The zip streams from one snapshot; its audit row follows the stream.
+  api.post("/bundles", async (req, res, next) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "export.create");
+      if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin downloads a project bundle.");
+      const named = ([] as unknown[]).concat(req.query.project ?? []);
+      if (named.some((x) => !isUuid(x))) throw new HttpError(400, "invalid", "project must be a project id.");
+      const scope = req.query.scope === undefined ? "sample" : req.query.scope;
+      if (scope !== "sample" && scope !== "all") throw new HttpError(400, "invalid", "scope must be sample or all.");
+      const choice: BundleChoice = named.length ? { scope: "projects", projectIds: named as string[] } : { scope };
+      const result = await writeBundle({ db, blobs }, actor, choice, res, {
+        onStart: () => {
+          res.status(200);
+          res.setHeader("content-type", "application/zip");
+          res.setHeader("content-disposition", `attachment; filename="rooftec-bundle-${new Date().toISOString().slice(0, 10)}.zip"`);
+          res.setHeader("cache-control", "private, no-store");
+        },
+      });
+      await recordBundleExport(db, actor, choice, result).catch((error: unknown) => console.error("bundle export audit failed", error));
+    } catch (error) {
+      if (res.headersSent) {
+        if (!res.destroyed) console.error("bundle export stream failed", error);
         res.destroy();
         return;
       }

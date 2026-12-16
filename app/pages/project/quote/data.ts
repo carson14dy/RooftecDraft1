@@ -15,6 +15,7 @@ import type { VersionComparison } from "@rooftec/domain";
 import type { DeliveryView } from "../../../components/agreement/view";
 import type { DraftQuoteData, MaybeView, WarningView } from "../../../components/measurements/view";
 import type { DocumentLineView, PricingMode, VersionState } from "../../../components/quote/view";
+import { type WarningView as AckWarning, withAcknowledged } from "../../../lib/acknowledge";
 import { api, ApiError, newKey } from "../../../lib/api";
 import type { MemberRole } from "../../../lib/viewer";
 import type { Done, JobHead, OverviewBody } from "../overview/data";
@@ -248,7 +249,11 @@ async function send<T>(f: Fetch, method: string, path: string, init: { json?: un
   } catch {
     body = { message: text };
   }
-  if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), details: body?.details };
+  if (!res.ok) {
+    const failed = { ok: false as const, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), details: body?.details };
+    // A warning the person may acknowledge (docs/spec/acknowledge.md) rides along with its list.
+    return (failed.code === "acknowledge_required" && Array.isArray(body?.warnings) ? { ...failed, warnings: body.warnings } : failed) as Done<T>;
+  }
   return { ok: true, body: body as T };
 }
 
@@ -306,8 +311,15 @@ export async function prepareVersion(projectId: string, i: PrepareInput, f: Fetc
 export const refOf = (d: QuoteDetail): VersionRef => ({ id: d.version.id, revision: d.version.revision, snapshotSha256: d.version.snapshotSha256 });
 
 /** Approve a version with the date typed on the sheet ("YYYY-MM-DD"; null leaves the company's price-hold days to the server). */
-export async function approveVersion(v: VersionRef, validUntil: string | null, f: Fetch): Promise<Done<{ version: QuoteVersionHead; documentSha256: string }>> {
-  return send(f, "POST", `/api/quote-versions/${v.id}/approve`, { json: { revision: v.revision, snapshotSha256: v.snapshotSha256, ...(validUntil ? { validUntil } : {}) } });
+export async function approveVersion(v: VersionRef, validUntil: string | null, f: Fetch, acknowledged: readonly string[] = []): Promise<Done<{ version: QuoteVersionHead; documentSha256: string }>> {
+  return send(f, "POST", `/api/quote-versions/${v.id}/approve`, {
+    json: { revision: v.revision, snapshotSha256: v.snapshotSha256, ...(validUntil ? { validUntil } : {}), ...(acknowledged.length > 0 ? withAcknowledged({}, acknowledged) : {}) },
+  });
+}
+
+/** The warnings a refused write asks the person to acknowledge, or null when the answer is anything else (see app/lib/acknowledge.ts). */
+export function warningsOf(r: Done<unknown>): AckWarning[] | null {
+  return !r.ok && r.code === "acknowledge_required" ? ((r as { warnings?: AckWarning[] }).warnings ?? null) : null;
 }
 
 /**

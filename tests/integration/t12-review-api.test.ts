@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
-import { CASH, accept, approve, approved, key, oneSection, prepare, prepared, syntheticFull } from "./quote-helpers";
+import { CASH, accept, approve, approved, fingerprintsOf, key, oneSection, prepare, prepared, syntheticFull } from "./quote-helpers";
 
 // T12 review: a refused first prepare writes nothing (F14), a version id in any letter case (F18), the customer's
 // acceptance day (F22), the draft preview's price-hold line (F24), the versions an option holds (F21) and the
@@ -83,7 +83,7 @@ describe.skipIf(!hasDatabase)("T12 review: quote routes", () => {
     expect(a.validUntil.known).toBe(true);
   });
 
-  it("F21: an option holds at most 100 versions: the 101st prepare is 409 version_limit, and the database holds the same bound", async () => {
+  it("F21: the 101st version of an option warns (409 acknowledge_required, quote.version_limit, nothing written) and goes through when acknowledged", async () => {
     const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
     let head: string | null = null;
     for (let n = 1; n <= 100; n++) {
@@ -93,8 +93,16 @@ describe.skipIf(!hasDatabase)("T12 review: quote routes", () => {
     }
     const versions = async () => (await w.pool.query<{ n: number }>("select count(*)::int as n from estimate_version where project_id = $1", [built.projectId])).rows[0]!.n;
     const over = await prepare(w, w.estimatorA, built.projectId, { pricing: CASH, expectedHeadVersionId: head });
-    expect([over.status, over.body.error]).toEqual([409, "version_limit"]);
+    expect([over.status, over.body.error, over.body.warnings[0].key]).toEqual([409, "acknowledge_required", "quote.version_limit"]);
     expect(await versions()).toBe(100);
+    const again = await prepare(w, w.estimatorA, built.projectId, { pricing: CASH, expectedHeadVersionId: head, acknowledge: fingerprintsOf(over) });
+    expect([again.status, again.body.version?.number], JSON.stringify(again.body)).toEqual([201, 101]);
+    expect(await versions()).toBe(101);
+    head = again.body.version.id as string;
+    // The press is recorded against the option and shows in the job's History.
+    expect((await w.pool.query("select warning_key from warning_ack where subject_table = 'estimate_option' and project_id = $1", [built.projectId])).rows).toEqual([{ warning_key: "quote.version_limit" }]);
+    const hist = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/history`);
+    expect(hist.body.history.some((h: { record: string }) => h.record.startsWith("Warning acknowledged"))).toBe(true);
     // Raw SQL as the app's role: version 101 after the head is refused by the check on number.
     const c = await w.pool.connect();
     try {
@@ -102,9 +110,10 @@ describe.skipIf(!hasDatabase)("T12 review: quote routes", () => {
       await c.query("set local role rooftec_app");
       await c.query("select set_config('app.company_id', $1, true), set_config('app.user_id', $2, true)", [w.companyA, w.ownerA.userId]);
       const raw = await c
-        .query(`insert into estimate_version (${COPY}, number, supersedes_id, idempotency_key) select ${COPY}, 101, id, $2 from estimate_version where id = $1`, [head, key("raw-101")])
+        .query(`insert into estimate_version (${COPY}, number, supersedes_id, idempotency_key) select ${COPY}, 102, id, $2 from estimate_version where id = $1`, [head, key("raw-102")])
         .then(() => null, (e: { code?: string }) => e.code);
-      expect(raw).toBe("23514");
+      // The database keeps a far higher ceiling now (migration 350: 1000 versions); the warning is the server's.
+      expect(raw).toBeNull();
     } finally {
       await c.query("rollback");
       c.release();
@@ -152,12 +161,13 @@ describe.skipIf(!hasDatabase)("T12 review: quote routes", () => {
     expect(await rawCopy(w.estimatorA)).toMatch(/^42501: labor overrides, steep add-ons and overhead overrides need permission/);
     expect(await rawCopy(w.ownerA)).toBeNull();
   });
-  it("F32: approving a superseded draft answers 409 superseded from the route, and writes no document", async () => {
+  it("F32: approving a superseded draft warns (409 acknowledge_required, quote.approve_superseded) and writes no document until acknowledged", async () => {
     const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
     const v1 = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
     await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
     const r = await approve(w, w.ownerA, v1.version.id);
-    expect([r.status, r.body.error, r.body.message]).toEqual([409, "superseded", "Version 1 has a newer version; approve the latest one."]);
+    expect([r.status, r.body.error, r.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", ["quote.approve_superseded"]]);
+    expect(r.body.message).toContain("Version 1 has a newer version");
     expect((await w.pool.query("select state, document_sha256 from estimate_version where id = $1", [v1.version.id])).rows[0]).toEqual({ state: "draft", document_sha256: null });
     expect((await w.pool.query("select count(*)::int as n from estimate_document where version_id = $1", [v1.version.id])).rows[0].n).toBe(0);
   });

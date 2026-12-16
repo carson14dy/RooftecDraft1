@@ -4,7 +4,7 @@ import type express from "express";
 import { type Action } from "./authorize";
 import { type Handler } from "./http";
 import { lienView } from "./lien";
-import { loadLedger } from "./payment-ledger";
+import { loadLedgerIfKnown } from "./payment-ledger";
 import { unappliedInbound } from "./payment-inbound";
 import type { ResolvedRulesPack } from "./rules-pack";
 import { companyToday } from "./tools/common";
@@ -132,11 +132,12 @@ export function registerPaperworkRoutes(api: express.Router, route: Route, deps:
 }
 
 /** A cancelled agreement's refund is settled when the amount owed is known to be nothing: the ledger holds no money to give back and none unresolved. */
-async function refundSettled(c: Parameters<typeof loadLedger>[0], agreementId: string, dueDay: string | null): Promise<boolean> {
+async function refundSettled(c: Parameters<typeof loadLedgerIfKnown>[0], agreementId: string, dueDay: string | null): Promise<boolean> {
   const { rows } = await c.query<{ id: string; version_id: string; state: "cancelled" | "executed" }>("select id, version_id, state::text as state from agreement where id = $1", [agreementId]);
   const a = rows[0];
   if (!a) return false;
-  const facts = await loadLedger(c, a);
+  const facts = await loadLedgerIfKnown(c, a);
+  if (facts === null) return false; // contract total unknown: what is owed is unknown, so the refund is not known to be settled
   const inbound = await unappliedInbound(c, a.id);
   const owed = refundObligation({
     state: a.state,

@@ -4,7 +4,7 @@ type: session
 project: Rooftec
 date: 2026-12-16
 tier: L
-status: in review
+status: shipped
 ---
 # 2026-12-16 Gates 3: nothing the Owner does is blocked
 
@@ -13,9 +13,8 @@ status: in review
   - Tier L. Advisor gates: plan and done. Agents: Explore scouts for the inventory and recon, builders by area, a fixer per failure or finding, a reviewer per pull request.
 - **Inventory.** 115 Owner stops with file and line (pull request 302): 480 server refusals and 326 database raises, checked mechanically against four sweeps by area.
 - **Pull requests.**
-  - Merged: 308 (leads, pipeline, customers, inquiries, visits) and 313 (lead sources, areas, canvass, watched addresses, view-as).
-  - Ready: 311 (measuring, studio import, hidden conditions, materials), 315 (work days, production, readiness, closeout) and 317 (deleting jobs).
-  - Held as drafts: 320 (the record) and 321 (the Owner's totals and the pitch reason).
+  - Merged: 308 (leads, pipeline, customers, inquiries, visits), 313 (lead sources, areas, canvass, watched addresses, view-as), 311 (measuring, studio import, hidden conditions, materials), 315 (work days, production, readiness, closeout) and 317 (deleting jobs).
+  - Last: 320 (the record) and 321 (the Owner's totals and the pitch reason).
 - **Pattern.**
   - Legal 1's block: `requireAcknowledged` answers 409 `acknowledge_required` until the request names the fingerprint, then writes `warning_ack`.
   - This lane added `warning_acknowledged()` (migration 360) for database triggers that repeat a rule. A blank reason after Acknowledge is stored as "No reason given (warning acknowledged)."

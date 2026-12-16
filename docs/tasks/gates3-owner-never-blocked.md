@@ -23,21 +23,21 @@ Inventory done (this file, pull request 302). Legal 1's shared block is on main 
   - Migrations 362, 363 and 364.
   - Kept by exception 3: deleting the only area.
   - Note: [2026-12-16-gates3-settings.md](../changes/2026-12-16-gates3-settings.md).
-- **C, pull request 311:**
+- **C, pull request 311 (merged):**
   - Covers measuring (`server/studio-intake.ts` :348, :427, :440; `server/measurements.ts` :651, :774), the studio import, and hidden conditions (`server/inspection.ts:512`, 076:247).
   - Materials and orders: `server/materials.ts` :800, :851, :952, :967, :1005, :1131, :1276; 030:440, :494, :497, :500; 121/122.
   - Migrations 365, 366 and 367.
   - Kept for legal 1: the delivery date window (`server/materials.ts:684`, the lien ledger).
   - Also removes a stray `node_modules` symlink committed to main in #314.
   - Note: [2026-12-16-gates3-measure.md](../changes/2026-12-16-gates3-measure.md).
-- **D, pull request 315:**
+- **D, pull request 315 (merged):**
   - Covers work days (`server/work-day-proposals.ts:101`, crew inactive), production (`server/production.ts` :281, :394, :467), readiness sign-off (`server/readiness.ts` :317, :320, for this lane's lines) and closeout (`server/closeout.ts` :224, :237, :458).
   - Migrations 368 and 369.
   - Kept for legal 1 (they feed the lien clock): a work day before execution (`server/work-day-proposals.ts` :97, :211), and a completion day in the future or before the work began (032:302, :308, :318).
   - Kept: a confirmed date with no note (`server/production.ts:254`; the note is the evidence that readiness reads).
   - Kept by exception 3: a certificate before physical completion (`server/closeout-documents.ts:276`), a warranty before its facts (`:297`), a review result with no request (`server/review-request.ts:109`), and a work order before execution.
   - Note: [2026-12-16-gates3-production.md](../changes/2026-12-16-gates3-production.md).
-- **E, pull request 317:**
+- **E, pull request 317 (merged):**
   - Deleting a job that is not retired (`server/index-delete.ts:199`) warns, then retires and deletes it.
   - Delete for good with linked records (`:169`, `:174`) stays a refusal that says what stays (choice made for Carson).
 - **Left, listed in [open-items](../plan/open-items.md) ("Gates 3"):**

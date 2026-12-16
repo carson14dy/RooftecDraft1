@@ -157,5 +157,31 @@ describe.skipIf(!hasDatabase)("Gates 3: measuring warnings", () => {
       expect((await acks(job.projectId, "inspection.hidden_condition_without_photo")).length).toBe(1);
       expect(await inHistory(job.projectId)).toBeGreaterThan(0);
     });
+
+    it("a second photoless report with the same description in the same section asks again and gets its own warning_ack row", async () => {
+      const job = await buildRoof(w, w.ownerA, "75 Warn Ave", oneSection("1500", "6"));
+      const path = `/api/projects/${job.projectId}/inspection/hidden-condition`;
+      const first = { what: "soft_decking", sectionId: job.sections.A, note: "first look" };
+      const r1 = await post(path, first);
+      expect([r1.status, r1.body.error]).toEqual([409, "acknowledge_required"]);
+      const ok1 = await post(path, { ...first, acknowledge: prints(r1) });
+      expect(ok1.status, JSON.stringify(ok1.body)).toBe(201);
+      const firstId = ok1.body.hiddenCondition.current.value.id;
+      expect(firstId).toBeTruthy();
+      // The same description and section, a different report (it changes the first): one Acknowledge never covers it.
+      const second = { what: "soft_decking", sectionId: job.sections.A, note: "second look", supersedesId: firstId };
+      const r2 = await post(path, second);
+      expect([r2.status, r2.body.error, r2.body.warnings[0].key]).toEqual([409, "acknowledge_required", "inspection.hidden_condition_without_photo"]);
+      expect(prints(r2)).not.toEqual(prints(r1));
+      expect(await count("hidden_condition", job.projectId)).toBe(1);
+      expect((await post(path, { ...second, acknowledge: prints(r2) })).status).toBe(201);
+      expect((await acks(job.projectId, "inspection.hidden_condition_without_photo")).length).toBe(2);
+      // Over the same current report, a different note is a different report: its own fingerprint (the values carry what the report says).
+      const cur = (await w.pool.query("select id from hidden_condition h where project_id = $1 and not exists (select 1 from hidden_condition n where n.supersedes_id = h.id)", [job.projectId])).rows[0].id;
+      const r3a = await post(path, { ...second, supersedesId: cur, note: "third look" });
+      const r3b = await post(path, { ...second, supersedesId: cur, note: "another note" });
+      expect([r3a.status, r3b.status]).toEqual([409, 409]);
+      expect(prints(r3a)).not.toEqual(prints(r3b));
+    });
   });
 });

@@ -525,11 +525,13 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
       if (!rows[0]) throw new HttpError(404, "not_found", "That section is not on this job's property.");
     }
     // A hidden condition is normally reported with a photo; without one the person is warned and it is recorded without (not a block).
+    // The values carry what this report says (note, sheets) as well as where it sits (supersedes), so an Acknowledge covers this report and not a later, different one.
+    // The 365 trigger twin reads subject and key only; this route always asks first.
     if (photoIds.length === 0) {
       await requireAcknowledged(
         c,
         { table: "project", id: project.id, projectId: project.id },
-        [{ key: "inspection.hidden_condition_without_photo", text: "A hidden condition is normally reported with at least one photo of it, and this one has none. It is recorded without a photo.", values: { what, sectionId, supersedes } }],
+        [{ key: "inspection.hidden_condition_without_photo", text: "A hidden condition is normally reported with at least one photo of it, and this one has none. It is recorded without a photo.", values: { what, sectionId, supersedes, sheets, note } }],
         req.body,
       );
     }

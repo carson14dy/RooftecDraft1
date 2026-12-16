@@ -9,7 +9,7 @@ import { clientFor } from "./addresses";
 // Sample 5: the back half of the Owner's job flow, walked in order on the screens, for a full tear-off and re-roof that is signed with its deposit paid.
 // Track A walks every back-half step on a job under the recorded rules (a company with no area): materials, permit, schedule and crew day, production with
 // photos and a decking change order, final inspection, closeout, payments and balance, warranty and certificate, the review request (drafted, never sent) and
-// the job's history. Track B is a Missoula, MT job: Montana's rules (MTR-1 to MTR-5) are unset, so its agreement cannot be made and every back-half tab says why
+// the job's history. Track B is sample 2's Missoula sample job (409 Woodford St, P-90001 and on): Montana's rules (MTR-1 to MTR-5) are unset, so its agreement cannot be made and every back-half tab says why
 // it is held, in Mountain time, with no South Dakota rule. Only the front half up to the paid deposit is seeded through the API (sample 4 walks it).
 // Synthetic data only. Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS). Record: docs/tasks/sample5-walk.md.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
@@ -34,6 +34,7 @@ let a: Company; // recorded rules (no area)
 let m: Company; // Missoula, MT
 let jobA = "";
 let jobM = "";
+let jobNoM = "";
 
 const dayIn = (zone: string, days = 0): string => {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(Date.now() + days * 86_400_000)).map((x) => [x.type, x.value]));
@@ -143,7 +144,11 @@ test.beforeAll(async ({ baseURL: base }) => {
   m = await company("M", 3, ["--area", "Missoula, MT", "--area-state", "MT", "--area-time-zone", "America/Denver", "--area-centre", "-113.994,46.872", "--area-zoom", "11.5", "--area-box", "-114.75,45.95,-113.65,48.45"], { address: "200 Example St, Missoula, MT 59801", phone: "406-555-0100" });
   jobA = await approvedJob(a, { street: "Walk Ave", city: "Sioux Falls", lat: 43.55, lng: -96.74, phone: "605-555-0172" });
   await signedWithDeposit(a, jobA);
-  jobM = await approvedJob(m, { street: "Walk St", city: "Missoula", lat: 46.872, lng: -113.994, phone: "406-555-0172" });
+  // Track B is sample 2's sample job (409 Woodford St, Missoula), added through the Owner's own Add route, as Settings does.
+  const added = await call(m, "POST", "/api/sample-job");
+  expect([200, 201], JSON.stringify(added.body)).toContain(added.status);
+  jobM = added.body.projectId as string;
+  jobNoM = `P-${added.body.jobNumber as number}`;
 });
 
 test.afterAll(async () => {
@@ -183,8 +188,8 @@ async function submit(page: Page, button: string) {
 }
 const main = (page: Page) => page.locator("#sv-main");
 /** Every link on the screen has an address (the office's design links are turned into app addresses), and the breadcrumb names the job and its address. */
-async function screenChecks(page: Page, address: string) {
-  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText(`P-1001 ${address}`);
+async function screenChecks(page: Page, address: string, jobNo = "P-1001") {
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText(`${jobNo} ${address}`);
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Pipeline" })).toHaveAttribute("href", "/pipeline");
   expect(await page.locator("a:not([href])").evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText.trim()))).toEqual([]);
 }
@@ -360,27 +365,36 @@ test("Track A: the Owner walks the back half of a signed job with its deposit pa
   }
 });
 
-test("Track B: a Missoula job's back-half tabs say why they are held, with no South Dakota rule", async ({ browser }) => {
+test("Track B: the Missoula sample job's back-half tabs say why they are held, with no South Dakota rule", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, m.owner, 40, "America/Denver");
   const errors = watch(page);
   const address = (await call(m, "GET", `/api/projects/${jobM}/measurements`)).body.property.addressLine as string;
   try {
+    // The sample job: labelled SAMPLE on every tab, with the reason nothing is sent (sample 2).
+    for (const tab of ["", "/materials", "/production", "/closeout", "/payments"]) {
+      await page.goto(`/projects/${jobM}${tab}`);
+      await expect(page.getByTestId("sample-label").first(), `tab ${tab || "overview"}`).toBeVisible();
+      await expect(page.getByTestId("sample-no-send").first()).toHaveText("Sample job: nothing for a sample job leaves the app.");
+    }
     await page.goto(`/projects/${jobM}/agreement`);
-    await screenChecks(page, address);
+    await screenChecks(page, address, jobNoM);
     await expect(main(page)).toContainText("Montana rules not set yet.");
     await page.goto(`/projects/${jobM}/materials`);
-    await screenChecks(page, address);
+    await screenChecks(page, address, jobNoM);
     await expect(main(page)).toContainText("No pick list yet.");
     await page.goto(`/projects/${jobM}/production`);
-    await screenChecks(page, address);
-    // Areas 6b: a new job in the Missoula area with a Montana address starts at Permit required: Yes.
-    await expect(main(page)).toContainText("By the address, a permit is required: Yes.");
+    await screenChecks(page, address, jobNoM);
+    // The sample job's permit record (Areas 6b: a Missoula job starts at Permit required: Yes).
+    await expect(main(page)).toContainText("Permit required: Yes");
+    // With no agreement the order hold has no record behind it: no epoch day (PR 299).
+    await expect(main(page)).toContainText("an order hold is still running");
+    await expect(main(page)).not.toContainText("1969");
     // Left for a design re-pin (docs/tasks/sample5-walk.md): the Record permit sheet's fixed text still names "City of Sioux Falls permit search".
     await page.goto(`/projects/${jobM}/closeout`);
-    await screenChecks(page, address);
+    await screenChecks(page, address, jobNoM);
     await expect(main(page)).toContainText("Paid status is unknown: there is no executed agreement");
     await page.goto(`/projects/${jobM}/payments`);
-    await screenChecks(page, address);
+    await screenChecks(page, address, jobNoM);
     await expect(main(page)).toContainText("Payments are recorded once the agreement is executed.");
     expect(await call(m, "POST", `/api/projects/${jobM}/material-orders`, {}).then((r) => r.status)).toBeGreaterThanOrEqual(400);
     expect(errors).toEqual([]);

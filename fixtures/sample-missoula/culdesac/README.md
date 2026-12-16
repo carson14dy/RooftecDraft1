@@ -22,6 +22,7 @@ The sample job data (sample 2) uses these homes as neighbour properties: the can
 | `lot-NN/roof-planes.json` | Plane corners, pitches, areas and every roof line. |
 | `lot-NN/house.glb` | The home alone at its own origin: plain colours and a zero-thickness roof. |
 | `lot-NN/front.jpg` | A front photo from the street, for the canvass map and the property page. |
+| `lot-NN/photos/*.jpg` | Eight inspection-style photos of the home: `front`, `back`, `left`, `right`, `roof-1`, `roof-2`, `drone-oblique` and `drone-nadir`. They come from Blender-Suite's virtual-homes photo rigs (see below). |
 | `renders/aerial.jpg` | Straight down over the whole street, like a satellite photo. |
 | `renders/oblique.jpg` | A low oblique aerial. |
 | `renders/street.jpg` | Street level, looking down the street into the bulb. |
@@ -45,6 +46,30 @@ The sample job data (sample 2) uses these homes as neighbour properties: the can
 
 The measured totals are in `manifest.json` and in each `house.rooftec.json`. Every waste figure is the synthetic 10% the fixtures use, because the app's waste factor (QTY-3) is unset.
 
+## The rig photos
+
+[scripts/sample-house/culdesac_photos.py](../../../scripts/sample-house/culdesac_photos.py) points carson14dy/blender-suite's virtual-homes photo rigs at each home. It uses Blender-Suite at commit `ac02c0b`, read-only and unchanged, as a library.
+
+**How a shot is chosen.**
+- Each home's ground walk-around, on-roof and drone rigs are built from that home's own measured roof planes.
+- For each shot, the best candidate with a clear view of its own home is kept, checked by rays cast in the full street scene. That passes over a candidate standing behind a tree or inside a neighbour's garage.
+- Each chosen pose is moved into the street frame and rendered in the full scene, then finished like a phone or drone photo (lens distortion, noise, exposure).
+
+**What `manifest.json` records for each photo:**
+- the shot;
+- the app stage: `inspection`;
+- the photo-contract §7a group;
+- the file;
+- the camera intrinsics of the committed image;
+- the true pose: world→camera R and t (OpenCV axes) and the camera centre, in the scene frame;
+- where it was rendered.
+
+GPS readings are not kept.
+
+**Rendering.**
+- 79 of the 96 photos come from one GPU run: an NVIDIA RTX PRO 6000 with OPTIX, 1600 px, 128 samples, denoised. That run also rendered the aerial, oblique and street views and each home's front, about 11 minutes for all 111 images. They are stored at 1024 px.
+- 17 were re-rendered on CPU at 1024 px and 128 samples. The GPU run had chosen shots blocked by a tree trunk or taken from inside a neighbour's garage; the clear-view check was added after it.
+
 ## Rebuilding
 
 [scripts/sample-house/culdesac.py](../../../scripts/sample-house/culdesac.py) builds everything. It imports `build_house.py` for the sample house and the shared helpers, and runs in Blender 5.3.1 as a separate program (GPL; nothing of it ships, W9):
@@ -58,5 +83,7 @@ blender -b --factory-startup -P scripts/sample-house/culdesac.py -- --out fixtur
 - `--only aerial` (or `oblique`, `street`, `lot-07`) renders one view.
 
 The homes are fixed in the script's `HOMES` table, and the trees and cars come from fixed seeds, so the measurements are reproducible.
+
+The photo set runs on a GPU box with [scripts/sample-house/gpu_job.sh](../../../scripts/sample-house/gpu_job.sh), or here with `python3 scripts/sample-house/culdesac_photos.py --suite <blender-suite checkout> --out <dir>` (Python 3.13 with `bpy==5.3.0`).
 
 Checked by [tests/unit/culdesac.test.ts](../../../tests/unit/culdesac.test.ts).

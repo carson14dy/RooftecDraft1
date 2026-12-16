@@ -61,6 +61,19 @@ The agreement read (`GET /projects/:id/agreement`) returns `warnings` for those 
 
 Some converted rules are also enforced by a database trigger. `warning_acknowledged(subject_table, subject_id, key)` (migration 360) is true when a `warning_ack` row of this company exists for that subject and key. The route records the press with `requireAcknowledged` before its write, in the same transaction, so a trigger that repeats the rule lets the write through when this returns true. The trigger reads only the key and the subject, not the fingerprint: the route asks again when the facts change. Carson, 2026-12-16: "Nothing for the owner should be blocked".
 
+## Quotes (gates 2, migrations 350 and 356)
+
+| Key | Subject | Where it is asked | Values |
+|---|---|---|---|
+| `quote.approve_total_unknown` | the version | approve | `versionNumber`, `reasons` |
+| `quote.approve_superseded` | the version | approve (a version with a newer one) | `versionNumber` |
+| `quote.option_limit`, `quote.version_limit` | the project, the option | a new option past 20, a new version past 100 | `limit`, `position` or `versionNumber` |
+| `quote.signed_copy_closed_version` | the version | signed-copy upload (header `x-rooftec-acknowledge`) | `versionNumber` |
+| `quote.accept_validity_unknown` | the version | accept, for a quote version and a change order, while CLK-10 is unset | `versionNumber` |
+| `quote.prepare_on_accepted` | the project | prepare on an accepted version whose agreement is executed: prepared as a change order on it | `acceptedVersionNumber` |
+
+Kept as stops (exceptions 2 and 3): an accepted version is never overwritten; prepare on an accepted version with no executed agreement ("execute its agreement, then changes come as a change order"); approving or accepting a second version while one is accepted (CG3: "start a change order on the accepted version"); a signed copy on an accepted, withdrawn or document-less version; a contract total that is unknown where arithmetic needs it.
+
 ## Payments and commission converted (gates 2 payments, migrations 352 to 354, 2026-12-16)
 
 Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge" and "Nothing for the owner should be blocked". The deposit cap (MNY-7), the executed-agreement rule, the one-invoice-per-installment rule and the invoiced-schedule rule now warn with Acknowledge for the Owner. Every figure is what it was computed to be; an unknown amount stays unknown.

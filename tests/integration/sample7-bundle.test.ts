@@ -208,7 +208,7 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
     const main = (await q("select p.id, p.job_number from project p join property pr on pr.id = p.property_id where p.sample and pr.address_line = '107 Sample Ct'"))[0];
     const project = json(files, `projects/P-${main.job_number}/project.json`);
     // The Owner's own notes on the job: the one the sample job made and the one added here, and nobody else's.
-    expect(project.records.tool_note.map((r: { title: string }) => r.title).sort()).toEqual(["Sample: what this job is", "owner note"]);
+    expect(project.records.tool_note.map((r: { title: string }) => r.title).sort()).toEqual(["Sample: what this job is (Sample Court, version 2)", "owner note"]);
     expect(project.records.tool_task.map((r: { title: string }) => r.title)).toContain("owner task");
     expect(project.records.tool_list.map((r: { name: string }) => r.name)).toContain("owner list");
     for (const t of ["tool_note", "tool_task", "tool_list"]) for (const r of project.records[t]) expect(r.membership_id).toBe(w.ownerA.membershipId);
@@ -441,13 +441,13 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle of the whole sample 
     await w?.close();
   });
 
-  it("holds all eight jobs with their photos, inspection links, models and documents, each file as hashed", async () => {
+  it("holds all twelve Sample Court jobs (sample 2e: every home is a project) with their photos, inspection links, models and documents, each file as hashed", async () => {
     const cookie = await rt.cookieFor(w.ownerA);
     const res = await fetch(`${rt.baseURL}/api/bundles`, { method: "POST", headers: { origin: rt.baseURL, cookie } });
     expect(res.status).toBe(200);
     const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
     const manifest = JSON.parse(Buffer.from(files["bundle.json"]!).toString("utf8"));
-    expect(manifest.projects).toHaveLength(8);
+    expect(manifest.projects).toHaveLength(12);
     for (const f of manifest.files) expect(sha(files[f.path]!), f.path).toBe(f.sha256);
     const main = manifest.projects.find((p: { address: string }) => p.address.startsWith("107 Sample Ct"));
     const photos = JSON.parse(Buffer.from(files[`${main.path}/photos/photos.json`]!).toString("utf8")).photos as Array<{ inspectionLinks: unknown[] }>;

@@ -297,8 +297,8 @@ test("F40: the acceptance dialog sends the bound PDF hash and shows the server's
   const documentSha256 = await approveVersion(v1);
   const { ctx, page } = await signedIn(browser, 11);
   try {
-    // CLK-10 is unset in the recorded constants, so the page holds acceptance. Here the page reads a price-hold
-    // day, as it would with CLK-10 set; the server still holds the version, and its answer must reach the page.
+    // CLK-10 is unset in the recorded constants, so the page asks for an Acknowledge. Here the page reads a price-hold
+    // day, as it would with CLK-10 set; the server still warns, and its answer must reach the page.
     const held = (v: { id: string; validUntil: unknown; expired: unknown }) => {
       if (v.id !== v1) return v;
       return { ...v, validUntil: { known: true, value: "2099-12-31" }, expired: { known: true, value: false } };
@@ -344,8 +344,17 @@ test("F40: the acceptance dialog sends the bound PDF hash and shows the server's
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ documentSha256, method: "signed_paper", note: "Synthetic: the signed paper was handed over.", revision: 2 });
     expect(String(sent[0]!.idempotencyKey).length).toBeGreaterThanOrEqual(8);
-    await expect(accept.getByRole("alert")).toHaveText("Price-hold days are unset (CLK-10), so no version can be accepted yet.");
+    // The server holds no valid-until date (CLK-10 unset), so it warns instead of refusing (2026-12-16): the page shows the warning with its Acknowledge.
+    const ack = dialog(page, "Record acceptance");
+    await expect(ack).toContainText("CLK-10");
     expect(await versionsOf(projectId)).toEqual(["1:approved:9250.00"]);
+    const again = page.waitForResponse((r) => r.url().endsWith(`/api/quote-versions/${v1}/accept`));
+    await ack.getByRole("button", { name: "Acknowledge" }).click();
+    expect((await again).status()).toBe(200);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ documentSha256, method: "signed_paper", revision: 2, idempotencyKey: sent[0]!.idempotencyKey });
+    expect(sent[1]!.acknowledge).toHaveLength(1);
+    expect(await versionsOf(projectId)).toEqual(["1:accepted:9250.00"]);
     // The 409 reloads the page through the rewritten routes, and the new page aborts a read its effect replaces, which leaves a handler with a request that is gone:
     // stop the handlers and ignore what they throw (old: behavior "wait", which waited for a handler that could not finish).
     await page.unrouteAll({ behavior: "ignoreErrors" });

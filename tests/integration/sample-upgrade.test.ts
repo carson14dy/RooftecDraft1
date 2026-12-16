@@ -160,7 +160,7 @@ describe.skipIf(!hasDatabase)("311: a database that already holds a 310-era samp
     expect((await q("select count(*)::int as n from building_index where sample and sample_company_id = $1", [w.companyA]))[0].n).toBe(12);
     expect((await q("select count(*)::int as n from storm_report where sample and sample_company_id = $1", [w.companyA]))[0].n).toBe(1);
     expect((await q("select pr.address_line from project p join property pr on pr.id = p.property_id where p.sample and p.id = $1", [added.body.projectId]))[0].address_line).toBe("107 Sample Ct");
-    expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(8);
+    expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(12);
     expect((await q("select count(*)::int as n from property where address_line = '409 Woodford St'"))[0].n).toBe(0);
     expect((await q("select count(*)::int as n from project p join property pr on pr.id = p.property_id where not p.sample and pr.address_line = '1 Real Rd'"))[0].n).toBe(1);
   }, 240_000);

@@ -465,7 +465,7 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       expect((await panel(w.ownerA, other.contactId)).body.deliveries.map((x: { id: string }) => x.id)).toContain(d!.id);
     });
 
-    it("refuses a merge into itself, into a merged contact, a chain, an already merged contact, another company's contact, and a stale revision", async () => {
+    it("refuses a merge into itself; warns, and on Acknowledge goes through, for a merged target, an already merged contact and a contact others are merged into; never makes a chain", async () => {
       const a = await fresh("RA");
       const b = await fresh("RB");
       const c = await fresh("RC");
@@ -474,23 +474,48 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
         const x = await r;
         return `${x.status} ${x.body.error}`;
       };
+      const acked = async (m: Member, bId: string, into: string, k: string) => {
+        const before = await pointer(bId);
+        const first = await w.request(m, "POST", `/api/customers/${bId}/merge`, { into, revision: await rev(bId), idempotencyKey: k });
+        expect(first.status, JSON.stringify(first.body)).toBe(409);
+        expect(first.body.error).toBe("acknowledge_required");
+        expect(await pointer(bId), "nothing written before Acknowledge").toBe(before);
+        const again = await w.request(m, "POST", `/api/customers/${bId}/merge`, {
+          into, revision: await rev(bId), idempotencyKey: k, acknowledge: first.body.warnings.map((x: { fingerprint: string }) => x.fingerprint),
+        });
+        expect(again.status, JSON.stringify(again.body)).toBe(200);
+        return { first, again };
+      };
       expect(await code(merge(w.ownerA, a.contactId, a.contactId, await rev(a.contactId)))).toBe("409 merge_self");
       const ok = await merge(w.ownerA, b.contactId, a.contactId, await rev(b.contactId));
       expect(ok.status).toBe(200);
-      // Into a merged contact (b is merged into a).
-      expect(await code(merge(w.ownerA, c.contactId, b.contactId, await rev(c.contactId)))).toBe("409 target_merged");
-      // B is already merged: another target is refused.
-      expect(await code(merge(w.ownerA, b.contactId, c.contactId, await rev(b.contactId)))).toBe("409 already_merged");
-      // A chain: A already has b merged into it, so A cannot itself be merged elsewhere.
-      expect(await code(merge(w.ownerA, a.contactId, d.contactId, await rev(a.contactId)))).toBe("409 has_merged");
+      // Into a merged contact (b is merged into a): warned, and C goes into the root, a.
+      const t = await acked(w.ownerA, c.contactId, b.contactId, key("m1"));
+      expect(t.first.body.warnings.map((x: { key: string }) => x.key)).toEqual(["customer.target_merged"]);
+      expect(t.first.body.warnings[0].text).toContain(a.name);
+      expect(await pointer(c.contactId)).toBe(a.contactId);
+      const rows = await w.pool.query("select warning_key, subject_id from warning_ack where subject_id = $1", [c.contactId]);
+      expect(rows.rows).toEqual([{ warning_key: "customer.target_merged", subject_id: c.contactId }]);
+      // B is already merged into a: another target warns, and B moves to d (never a chain).
+      const m2 = await acked(w.ownerA, b.contactId, d.contactId, key("m2"));
+      expect(m2.first.body.warnings.map((x: { key: string }) => x.key)).toEqual(["customer.already_merged"]);
+      expect(await pointer(b.contactId)).toBe(d.contactId);
+      // A has c merged into it: merging A into d warns, and c moves to d in the same step.
+      const m3 = await acked(w.ownerA, a.contactId, d.contactId, key("m3"));
+      expect(m3.first.body.warnings.map((x: { key: string }) => x.key)).toEqual(["customer.has_merged"]);
+      expect(m3.first.body.warnings[0].text).toContain(c.name);
+      expect(await pointer(a.contactId)).toBe(d.contactId);
+      expect(await pointer(c.contactId)).toBe(d.contactId);
+      expect((await w.pool.query("select 1 from contact where merged_into in (select id from contact where merged_into is not null)")).rowCount).toBe(0);
       // Across companies: another company's contact is not found, whichever side it is on.
       const foreign = await w.pool.query<{ id: string }>("insert into contact (company_id, name) values ($1, 'Synthetic Foreign') returning id", [w.companyB]);
       expect(await code(merge(w.ownerA, c.contactId, foreign.rows[0]!.id, await rev(c.contactId)))).toBe("404 not_found");
       expect(await code(merge(w.ownerA, foreign.rows[0]!.id, c.contactId, 1))).toBe("404 not_found");
       expect(await code(merge(w.ownerB, c.contactId, d.contactId, 1))).toBe("404 not_found");
       // A stale revision writes nothing.
-      expect(await code(merge(w.ownerA, c.contactId, d.contactId, (await rev(c.contactId)) + 1))).toBe("409 stale_revision");
-      expect(await pointer(c.contactId)).toBeNull();
+      const e = await fresh("RE");
+      expect(await code(merge(w.ownerA, e.contactId, d.contactId, (await rev(e.contactId)) + 1))).toBe("409 stale_revision");
+      expect(await pointer(e.contactId)).toBeNull();
       // Bad requests.
       expect((await w.request(w.ownerA, "POST", `/api/customers/${c.contactId}/merge`, { into: d.contactId, revision: 1 })).status).toBe(400); // no key
       expect((await w.request(w.ownerA, "POST", `/api/customers/${c.contactId}/merge`, { into: "nope", revision: 1, idempotencyKey: key("m") })).status).toBe(400);
@@ -499,7 +524,58 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
         expect((await merge(m, c.contactId, d.contactId, await rev(c.contactId))).status, m.email).toBe(403);
         expect((await undo(m, b.contactId, await rev(b.contactId))).status, m.email).toBe(403);
       }
-      expect(await pointer(c.contactId)).toBeNull();
+      expect(await pointer(e.contactId)).toBeNull();
+    });
+
+    it("a retry of a merge that went to the target's root is the same request: replayed, nothing asked, nothing written again", async () => {
+      const root = await fresh("QR");
+      const mid = await fresh("QM");
+      const b = await fresh("QB");
+      expect((await merge(w.ownerA, mid.contactId, root.contactId, await rev(mid.contactId))).status).toBe(200);
+      const k = key("merge");
+      const body = (revision: number) => ({ into: mid.contactId, revision, idempotencyKey: k });
+      const before = await rev(b.contactId);
+      const first = await w.request(w.ownerA, "POST", `/api/customers/${b.contactId}/merge`, body(before));
+      expect([first.status, first.body.error]).toEqual([409, "acknowledge_required"]);
+      const done = await w.request(w.ownerA, "POST", `/api/customers/${b.contactId}/merge`, { ...body(before), acknowledge: first.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect(done.status, JSON.stringify(done.body)).toBe(200);
+      expect(await pointer(b.contactId)).toBe(root.contactId);
+      // The retry (the old revision, the same key, no acknowledgement) is answered as done: B points at the root, not at the target it named.
+      const again = await w.request(w.ownerA, "POST", `/api/customers/${b.contactId}/merge`, body(before));
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      expect(again.body).toMatchObject({ replayed: true, mergedInto: root.contactId, revision: done.body.revision });
+      expect(await rev(b.contactId)).toBe(before + 1);
+    });
+
+    it("a merge waits for the locks on its target's root and on the customers merged into the merged one, so a concurrent merge cannot make a chain", async () => {
+      const root = await fresh("LR");
+      const mid = await fresh("LM");
+      const b = await fresh("LB");
+      const held = await fresh("LH");
+      const other = await fresh("LO");
+      expect((await merge(w.ownerA, mid.contactId, root.contactId, await rev(mid.contactId))).status).toBe(200);
+      expect((await merge(w.ownerA, held.contactId, b.contactId, await rev(held.contactId))).status).toBe(200);
+      const waits = async (locked: string, send: () => Promise<{ status: number; body: { error?: string } }>) => {
+        const holder = await w.pool.connect();
+        try {
+          await holder.query("begin");
+          await holder.query("select 1 from contact where id = $1 for update", [locked]);
+          let settled = false;
+          const sent = send().finally(() => { settled = true; });
+          await new Promise((r) => setTimeout(r, 700));
+          expect(settled, `the merge must wait for the lock on ${locked}`).toBe(false);
+          await holder.query("rollback");
+          return await sent;
+        } finally {
+          holder.release();
+        }
+      };
+      // B into mid (root is the target): waits for root's lock.
+      const toRoot = await waits(root.contactId, async () => merge(w.ownerA, b.contactId, mid.contactId, await rev(b.contactId)));
+      expect(toRoot.status).toBe(409);
+      // B into other, with `held` merged into B: waits for held's lock (it is re-pointed).
+      const movesHeld = await waits(held.contactId, async () => merge(w.ownerA, b.contactId, other.contactId, await rev(b.contactId)));
+      expect(movesHeld.status).toBe(409);
     });
 
     it("a repeated press of the same merge makes no second effect, even with the old revision", async () => {

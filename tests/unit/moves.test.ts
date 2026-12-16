@@ -31,14 +31,14 @@ describe("planMove", () => {
       staysOpen: ["lead", "quote"],
     });
   });
-  it("never writes a stage before the target, and never writes paid", () => {
+  it("never writes a stage before the target, and never pays (paid is only ever put back to not started)", () => {
     for (let from = 0; from < K.length; from++) {
       for (const target of MOVE_TARGETS) {
         const r = planMove(job({ stages: from === 7 ? at(7, { paid: "done" }) : at(from) }), target);
         if ("refused" in r) continue;
         const idx = target === "leads" ? 0 : K.indexOf(target as never);
         for (const w of r.writes) expect(K.indexOf(w.stage)).toBeGreaterThanOrEqual(idx);
-        expect(r.writes.some((w) => w.stage === "paid")).toBe(false);
+        expect(r.writes.some((w) => w.stage === "paid" && w.state !== "not_started")).toBe(false);
       }
     }
   });
@@ -51,23 +51,28 @@ describe("planMove", () => {
     const r = planMove(job({ stages: { lead: "done", inspection: "done", quote: "in_progress" } }), "inspection");
     expect(r).toEqual({ writes: [{ stage: "quote", state: "not_started" }], staysOpen: [] });
   });
-  it("refuses a backward move that would reset a done or held stage, naming it", () => {
+  it("a backward move over a done or held stage warns, names the stage and resets it", () => {
     const done = planMove(job({ stages: at(4, { quote: "done", agreement: "done" }) }), "inspection");
-    expect(done).toMatchObject({ refused: { code: "resets_stage", stage: "quote" } });
+    expect(done).toMatchObject({ warnings: [{ code: "resets_stage", stage: "quote" }, { code: "resets_stage", stage: "agreement" }] });
+    expect(done).toMatchObject({ writes: expect.arrayContaining([{ stage: "quote", state: "not_started" }]) });
     const held = planMove(job({ stages: { lead: "in_progress", agreement: "held" } }), "leads");
-    expect(held).toMatchObject({ refused: { code: "resets_stage", stage: "agreement" } });
+    expect(held).toMatchObject({ warnings: [{ code: "resets_stage", stage: "agreement" }], writes: [{ stage: "agreement", state: "not_started" }] });
     expect(JSON.stringify(held)).toContain("on hold");
-    expect(planMove(job({ stages: at(7, { paid: "done" }) }), "closeout")).toMatchObject({ refused: { code: "resets_stage", stage: "paid" } });
+    expect(planMove(job({ stages: at(7, { paid: "done" }) }), "closeout")).toMatchObject({ warnings: [{ code: "resets_stage", stage: "paid" }] });
   });
-  it("refuses Opportunity Leads, Proposal, Follow Up and Lost & Dead", () => {
+  it("refuses Opportunity Leads, Proposal and Paid; Follow Up and Lost & Dead warn and retire", () => {
     expect(planMove(job(), "opportunity-leads")).toMatchObject({ refused: { code: "not_stage_step" } });
     expect(planMove(job(), "proposal")).toMatchObject({ refused: { code: "needs_quote" } });
-    expect(planMove(job(), "follow-up")).toMatchObject({ refused: { code: "closeout_step" } });
-    expect(planMove(job(), "lost-dead")).toMatchObject({ refused: { code: "needs_retire" } });
+    const f = planMove(job(), "follow-up");
+    expect(f).toMatchObject({ retire: "completed", writes: [], warnings: [{ code: "closeout_step" }] });
+    expect(JSON.stringify(f)).toContain("closeout is not recorded");
+    expect(planMove(job(), "lost-dead")).toMatchObject({ retire: "reason", warnings: [{ code: "needs_retire" }] });
+    expect(planMove(job(), "lost-dead", true)).toEqual({ writes: [], staysOpen: [], retire: "reason" });
   });
-  it("refuses any move of a retired job", () => {
-    expect(planMove(job({ retiredReason: "lost" }), "inspection")).toMatchObject({ refused: { code: "retired" } });
-    expect(planMove(job({ retiredReason: "completed", stages: at(7, { paid: "done" }), closed: true }), "closeout")).toMatchObject({ refused: { code: "retired" } });
+  it("a retired job warns and is restored, then moved; one already at the step is left", () => {
+    expect(planMove(job({ retiredReason: "lost" }), "inspection")).toMatchObject({ restore: true, warnings: [{ code: "retired" }], writes: [{ stage: "inspection", state: "in_progress" }] });
+    expect(planMove(job({ retiredReason: "lost" }), "lost-dead")).toEqual({ writes: [], staysOpen: [] });
+    expect(planMove(job({ retiredReason: "completed", stages: at(7, { paid: "done" }), closed: true }), "closeout")).toMatchObject({ restore: true, warnings: expect.any(Array) });
   });
   it("refuses a step a record pins the job past, naming where it is", () => {
     const quoted = job({ stages: { lead: "in_progress", quote: "in_progress" }, quoteStates: ["draft"] });

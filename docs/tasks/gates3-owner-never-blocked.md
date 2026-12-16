@@ -7,7 +7,9 @@
 
 ## Status
 
-Inventory done (this file). Conversion waits for legal 1's shared "warn + Acknowledge" block, which is not on main or in an open pull request as of 2026-12-16. Pull requests follow by area.
+Inventory done (this file, pull request 302). Legal 1's shared block is on main (pull request 306). Conversion by area:
+
+- **A1, pull request 308:** leads and the Lead page, new leads, pipeline moves, customer merge, inquiries, bookings, arrived and cancelled visits; migrations 360 (`warning_acknowledged()`) and 361 (cleared contact points). Rows converted: `server/projects.ts` :72, :94, :222, :228, :234, :508, :526, :642, :736; `server/pipeline.ts` :196 (retired, needs_retire, closeout_step, resets_stage); `server/customers.ts` :336, :337, :338, :352; `server/inquiries.ts` :60, :85; `server/tools/calendar.ts` :694. Kept by exception 3: `server/projects.ts` :294, :750; `server/tools/calendar.ts` :705; `server/pipeline.ts` :205 (a consistency re-check; its message now names what holds the job). Note: [2026-12-16-gates3-leads.md](../changes/2026-12-16-gates3-leads.md).
 
 ## How the inventory was made
 

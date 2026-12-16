@@ -351,9 +351,22 @@ describe.skipIf(!hasDatabase)("A47 screen S: the new tabs, rows that open, the G
       const y = await seedContact(w, w.companyA, second.body.project.id, "Clash Two");
       const refused = await merge(w.ownerA, y.contactId, x.contactId);
       expect(refused.status, JSON.stringify(refused.body)).toBe(409);
-      expect(refused.body.error).toBe("open_job_conflict");
-      expect(refused.body.message).toMatch(/two open jobs of one kind/);
+      expect(refused.body.error).toBe("acknowledge_required");
+      expect(refused.body.warnings[0]).toMatchObject({ key: "customer.open_job_conflict", acknowledged: null });
+      expect(refused.body.warnings[0].text).toMatch(/two open jobs of one kind/);
       expect((await w.pool.query("select merged_into from contact where id = $1", [y.contactId])).rows[0].merged_into).toBeNull();
+      expect((await w.pool.query("select 1 from warning_ack where subject_id = $1", [y.contactId])).rowCount).toBe(0);
+      // Acknowledge: the merge goes through, both jobs stay open, and the press is recorded.
+      const yRev = (await w.pool.query("select revision from contact where id = $1", [y.contactId])).rows[0].revision;
+      const through = await w.request(w.ownerA, "POST", `/api/customers/${y.contactId}/merge`, {
+        idempotencyKey: key("merge"), into: x.contactId, revision: yRev, acknowledge: [refused.body.warnings[0].fingerprint],
+      });
+      expect(through.status, JSON.stringify(through.body)).toBe(200);
+      expect((await w.pool.query("select merged_into from contact where id = $1", [y.contactId])).rows[0].merged_into).toBe(x.contactId);
+      expect((await w.pool.query("select status from project where id = any($1::uuid[])", [[first.projectId, second.body.project.id]])).rows.map((r) => r.status)).toEqual(["open", "open"]);
+      const ack = await w.pool.query("select warning_key, acknowledged_by from warning_ack where subject_id = $1", [y.contactId]);
+      expect(ack.rows).toEqual([{ warning_key: "customer.open_job_conflict", acknowledged_by: w.ownerA.userId }]);
+      expect((await w.request(w.ownerA, "POST", `/api/customers/${y.contactId}/merge/undo`, { revision: through.body.revision })).status).toBe(200);
 
       // A job of another kind on that property is not a clash: a repair for the same property is a different kind.
       const repair = await w.request(w.ownerA, "POST", "/api/projects", {

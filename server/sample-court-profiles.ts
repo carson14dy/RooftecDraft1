@@ -81,7 +81,8 @@ export function lotProfile(lot: number): LotProfile {
     bestTime: contact === "email" ? "evenings, by email" : ["weekday mornings", "after 5 pm", "Saturday mornings"][i % 3]!,
     funding: insurance ? "insurance" : "retail",
     shingleLine: LINES[i % 3]!,
-    colour: ["weathered wood", "charcoal", "brown", "light gray"][i % 4]!,
+    // Lot 6 is asphalt shingles in a terracotta colour (its manifest's roofColour); the app has no colour field, so the wants-and-needs sheet carries it.
+    colour: lot === 6 ? "Terracotta" : ["weathered wood", "charcoal", "brown", "light gray"][i % 4]!,
     gutters: ["replace all (sample)", "keep the old gutters", "add gutter guards (sample)"][i % 3]!,
     ridgeVent: i % 2 === 0 ? "add a ridge vent" : "keep the existing vents",
     upgrades: [["ice and water shield at the eaves"], ["a ridge vent", "new pipe boots"], ["upgraded underlayment"], ["a ridge vent", "gutter guards"], ["ice and water shield in the valleys"], []][i % 6]!,

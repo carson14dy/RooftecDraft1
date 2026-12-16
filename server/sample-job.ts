@@ -236,8 +236,6 @@ interface LotPlan {
   /** A sample permit record with one inspection entry, so the app's inspection report PDF has something to print (lot 3). */
   permit?: boolean;
   measure?: boolean;
-  /** The roof system the section is entered as (default asphalt shingles); lot 6's terracotta roof is "other": the app has no tile system. */
-  system?: "other";
   /** Send the manifest's number of stories (lots 1 to 6; lots 8 to 12 keep sample 2's one story). */
   stories?: boolean;
   quote?: boolean;
@@ -255,7 +253,7 @@ const PLANS: Readonly<Record<number, LotPlan>> = {
   3: { lead: true, inspect: true, finding: true, permit: true },
   4: { lead: true, inspect: true, measure: true, stories: true },
   5: { lead: true, inspect: true, measure: true, stories: true, quote: true, secondOption: true },
-  6: { lead: true, inspect: true, finding: true, measure: true, stories: true, system: "other", quote: true, basis: "insurance" },
+  6: { lead: true, inspect: true, finding: true, measure: true, stories: true, quote: true, basis: "insurance" },
   8: { lead: true, measure: true, quote: true },
   9: { lead: true, measure: true, quote: true, later: { step: "signed" } },
   10: { lead: true, measure: true, quote: true, later: { step: "in_production" } },
@@ -386,17 +384,16 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
       continue;
     }
     const steps: StepResult[] = [];
-    let stageOut: LotStage | null = null;
     if (info.lot === MAIN_LOT) {
       const out = await addMainJob(request, { now, area, source, info, buildingId: buildingIds.get(info.lot) ?? null, options, steps });
       main = out;
     } else {
       // Lots 1 to 6 are new leads: each takes the Owner's lead sources in turn; lots 8 to 12 keep sample 2's one source.
       const own = info.lot <= 6 && live.length > 0 ? live[(info.lot - 1) % live.length] : source;
-      stageOut = await addNeighbour(request, { now, area, source: own, info, buildingId: buildingIds.get(info.lot) ?? null, steps });
+      await addNeighbour(request, { now, area, source: own, info, buildingId: buildingIds.get(info.lot) ?? null, steps });
     }
     if (info.lot === 1) steps.unshift(...buildingStep, ...priceStep);
-    lots.push({ lot: info.lot, address, stage: stageOut ?? stage, steps });
+    lots.push({ lot: info.lot, address, stage, steps });
   }
   if (!main) throw new HttpError(500, "sample_files_missing", "The sample cul-de-sac files have no lot 7, so the sample job was not made.");
 
@@ -495,7 +492,7 @@ async function canvassStep(request: Requester, env: LotEnv, status: NonNullable<
 }
 
 /** The studio import chain (preview, structure, section, save, confirm) for one job's own file. Returns the section's id, or null when held. */
-async function measureJob(request: Requester, steps: StepResult[], job: { projectId: string; propertyId: string }, keyBase: string, bytes: Buffer | null, entered: { system?: "other"; stories?: number } = {}): Promise<string | null> {
+async function measureJob(request: Requester, steps: StepResult[], job: { projectId: string; propertyId: string }, keyBase: string, bytes: Buffer | null, entered: { stories?: number } = {}): Promise<string | null> {
   if (bytes === null) {
     steps.push({ step: "measurements", result: "waiting_for_sample_house" });
     return null;
@@ -511,7 +508,7 @@ async function measureJob(request: Requester, steps: StepResult[], job: { projec
       await request("POST", `/api/structures/${structure.id}/sections`, {
         key: `${keyBase}-section`,
         name: "Main roof",
-        system: entered.system ?? "asphalt_shingle",
+        system: "asphalt_shingle",
         stories: entered.stories ?? 1,
         layers: 1,
         // The pitch is the file's own gauge reading, entered as such; with no reading it stays unknown (never a literal).
@@ -711,8 +708,8 @@ async function permitWithInspection(request: Requester, steps: StepResult[], pro
   });
 }
 
-/** A neighbour: the lead, its customer files, and the stages its plan names. Returns the stage the lot reached when that is not the one the layout names (lot 6). */
-async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResult[] }): Promise<LotStage | null> {
+/** A neighbour: the lead, its customer files, and the stages its plan names. */
+async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResult[] }): Promise<void> {
   const { info, steps } = env;
   const plan = PLANS[info.lot] ?? {};
   const keyBase = KEY(info.lot);
@@ -720,7 +717,7 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
   if (!env.buildingId) steps.push({ step: "building", result: "held", reason: "no_sample_building" });
   if (plan.canvass) await attemptTo(steps, plan.canvass, () => canvassStep(request, env, plan.canvass!));
   else if (!plan.lead) steps.push({ step: "not_visited", result: "present" });
-  if (!plan.lead) return null;
+  if (!plan.lead) return;
 
   const stage = LOT_STAGES[info.lot]!;
   const lead = await makeLead(request, env, { key: keyBase, addressLine: info.addressLine, person, postalCode: CITY.postalCode, nextAction: `Sample: ${STAGE_ACTIONS[stage] ?? "follow up"}` });
@@ -740,14 +737,11 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
   let findingId: string | null = null;
   if (plan.finding) {
     await attemptTo(steps, "inspection", async () => {
-      const tile = info.roofColour === "terracotta";
       const made = heldUnless(
         await request("POST", `/api/projects/${lead.projectId}/inspection/findings`, {
           key: `${keyBase}-finding`,
           kind: "pre_existing_damage",
-          note: tile
-            ? `Sample: hail damage on the old ${info.roofColour} tile roof (built about ${info.builtAbout}): cracked and chipped tiles, from the sample hail report of 2026-07-14 (1.25 in).`
-            : `Sample: hail damage on the ${info.roofColour} shingles (built about ${info.builtAbout}): bruised and cracked, from the sample hail report of 2026-07-14 (1.25 in).`,
+          note: `Sample: hail damage on the ${info.roofColour} shingles (built about ${info.builtAbout}): bruised and cracked, from the sample hail report of 2026-07-14 (1.25 in).`,
         }),
         [200, 201],
       );
@@ -757,7 +751,7 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
   }
   if (plan.permit) await permitWithInspection(request, steps, lead.projectId, keyBase);
   let sectionId: string | null = null;
-  if (plan.measure) sectionId = await measureJob(request, steps, job, keyBase, culdesacStudio(info.lot), { ...(plan.system ? { system: plan.system } : {}), ...(plan.stories ? { stories: info.stories } : {}) });
+  if (plan.measure) sectionId = await measureJob(request, steps, job, keyBase, culdesacStudio(info.lot), { ...(plan.stories ? { stories: info.stories } : {}) });
   let quoted: { id: string | null; approved: boolean } = { id: null, approved: false };
   if (plan.quote) {
     if (sectionId === null) steps.push({ step: "quote", result: "waiting_for_measurements" });
@@ -817,9 +811,6 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
   // Lot 3 stands for the roof inspection: its summary sheet is a job file too (the app has no roof-inspection PDF of its own; the permit's inspection report is the app's).
   if (info.lot === 3) await fileSheet(request, steps, "inspection_file", lead.projectId, keyBase, "inspection_document", "Sample roof inspection summary.pdf", "Sample: roof inspection summary", inspectionSummaryLines(info));
   await markerNote(request, steps, lead.projectId, keyBase, `Sample: a made-up home on Sample Court (${person.name}, ${person.phone}), shown at the stage "${STAGE_WORDS[stage] ?? stage}". Remove it from Settings when you are done.`);
-  // Lot 6 stands for a tile roof the engine has no system to price (its quote is held for Acknowledge): it reads "inspected", and "quoted" only once its quote is approved.
-  if (info.lot === 6 && quoted.approved) return "quoted";
-  return null;
 }
 
 function inspectionSummaryLines(info: LotInfo): ReturnType<typeof customerLines> {

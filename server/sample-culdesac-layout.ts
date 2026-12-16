@@ -40,14 +40,14 @@ export type LotStage =
   | "come_back"
   | "completed";
 
-/** The stage each lot shows (docs/briefs/sample2-court-projects.md: lots 1 to 6 are projects up to quoted; lot 6, the 1963 terracotta roof, is inspected because the engine has no tile system to price: it reads "quoted" only if that changes, see sample-job.ts). */
+/** The stage each lot shows (docs/briefs/sample2-court-projects.md: lots 1 to 6 are projects up to quoted; lot 6, the 1963 roof, is asphalt shingles in a terracotta colour, so it prices like lot 5 and reads "quoted"). */
 export const LOT_STAGES: Readonly<Record<number, LotStage>> = {
   1: "new_lead",
   2: "inspection_booked",
   3: "inspected",
   4: "measured",
   5: "quoted",
-  6: "inspected",
+  6: "quoted",
   7: "main_job",
   8: "quoted",
   9: "signed",

@@ -176,19 +176,19 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     expect(second).toContain("Sample: gutters are not part of this quote");
   });
 
-  it("lot 6, the 1963 terracotta roof, is inspected: the engine has no tile system, so its quote is held for Acknowledge", async () => {
+  it("lot 6, the 1963 roof, is asphalt shingles in a terracotta colour: quoted and approved at the SAMPLE prices, and its quote PDF carries the SAMPLE line", async () => {
     const p = await lotProject(6);
-    expect(lots[5]).toMatchObject({ lot: 6, stage: "inspected" });
-    expect(lots[5]!.steps.find((s) => s.step === "quote")).toEqual({ step: "quote", result: "held", reason: "acknowledge_required" });
-    expect((await q("select system from roof_section where structure_id in (select id from structure where property_id = (select property_id from project where id = $1))", [p.id]))[0].system).toBe("other");
-    const v = await q("select state, total_cents, total_unknown_reason, price_basis from estimate_version where project_id = $1", [p.id]);
+    expect(lots[5]).toMatchObject({ lot: 6, stage: "quoted" });
+    expect(lots[5]!.steps.find((s) => s.step === "quote")).toMatchObject({ step: "quote", result: "added, approved" });
+    expect((await q("select system from roof_section where structure_id in (select id from structure where property_id = (select property_id from project where id = $1))", [p.id]))[0].system).toBe("asphalt_shingle");
+    const v = await q("select id, state, total_cents, constants_version, price_basis from estimate_version where project_id = $1", [p.id]);
     expect(v).toHaveLength(1);
-    expect(v[0]).toMatchObject({ state: "draft", total_cents: null, price_basis: "insurance" });
-    expect(v[0].total_unknown_reason).toBeTruthy();
-    expect((await q("select count(*)::int as n from inspection_finding where project_id = $1 and note like '%terracotta tile roof%'", [p.id]))[0].n).toBe(1);
-    // A draft has no customer document: nothing prints a made-up total.
-    const id = (await q("select id from estimate_version where project_id = $1", [p.id]))[0].id;
-    expect((await w.fetchBytes(owner(), `/api/quote-versions/${id}/document.pdf`)).status).toBe(404);
+    expect(v[0]).toMatchObject({ state: "approved", price_basis: "insurance", constants_version: SAMPLE_SETTINGS_VERSION });
+    expect(Number(v[0].total_cents)).toBeGreaterThan(0);
+    expect((await q("select count(*)::int as n from inspection_finding where project_id = $1 and note like '%terracotta shingles%'", [p.id]))[0].n).toBe(1);
+    const pdf = await w.fetchBytes(owner(), `/api/quote-versions/${v[0].id}/document.pdf`);
+    expect(pdf.status).toBe(200);
+    expect(flat(pdfText(pdf.bytes))).toContain(SAMPLE_PRICES_NOTE);
   });
 
   it("the app itself reads lots 1 to 6 at their steps (overview and pipeline), not only the layout's constants", async () => {
@@ -226,6 +226,8 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
       for (const h of profile.household) expect(customer).toContain(h.name);
       expect(wants).toContain(profile.shingleLine);
       expect(wants).toContain(profile.colour);
+      // Lot 6's asphalt shingles are terracotta in colour, carried on the wants-and-needs sheet like every lot's colour.
+      if (lot === 6) expect(wants).toContain("Colour: Terracotta");
       const claim = lotClaim(lot);
       if (claim) {
         expect(wants).toContain(claim.claimNumber);
@@ -322,10 +324,10 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     // Only the closing notes are new rows: the other steps that read "added" on a resume (photos, measurements) replay by fixed keys and ids.
     expect(differing(snap, await snapshot())).toEqual(["tool_note"]);
     expect({ links: await count("inspection_photo"), versions: await count("estimate_version"), options: await count("estimate_option"), docs: await count("job_document"), photos: await count("photo"), answers: await count("inspection_answer"), findings: await count("inspection_finding"), permits: await count("permit") }).toEqual(before);
-    // Lot 5's two approved versions and lot 6's one held draft are as they were.
+    // Lot 5's two approved versions and lot 6's one approved version are as they were.
     expect((await q("select state from estimate_version where project_id = $1 order by number, id", [ids[1]])).map((v) => v.state)).toEqual(["approved", "approved"]);
     expect(steps.find((s) => s.lot === 5 && s.step === "quote")).toMatchObject({ result: "present" });
-    expect(steps.find((s) => s.lot === 6 && s.step === "quote")).toMatchObject({ result: "held", reason: "acknowledge_required" });
+    expect(steps.find((s) => s.lot === 6 && s.step === "quote")).toMatchObject({ result: "present" });
   });
 
   it("Remove leaves every table as before the Add (the audit trail one row longer), and removes the files", async () => {

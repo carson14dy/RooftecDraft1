@@ -319,7 +319,8 @@ describe("the Measure bag equals the design logic's on the sample jobs (A30 T2)"
         expect(got[k], `${r.who} ${k}`).toBe(want[k]);
       }
       expect(got.pgLockLine).toBe("Measured values behind version 3 are locked. A change goes through a change order.");
-      if (r.amounts) expect(got.pgLockRows).toEqual(want.pgLockRows);
+      // `how` is the Sample 4 re-pin hole: the design says "on the roof" for every row, live the row's own method word.
+      if (r.amounts) expect((got.pgLockRows as Bag[]).map((x) => pick(x, ["name", "pitch", "sq", "price"]))).toEqual((want.pgLockRows as Bag[]).map((x) => pick(x, ["name", "pitch", "sq", "price"])));
       else expect((got.pgLockRows as Bag[]).map((x) => pick(x, ["name", "pitch", "sq"]))).toEqual((want.pgLockRows as Bag[]).map((x) => pick(x, ["name", "pitch", "sq"])));
       expect(got.pgLockPrice).toBe(r.amounts ? "$8,436.00" : "");
       // The design's Make a change order button is not shown to the General contractor, and Eli's job is not his: the live bag follows the role alone.

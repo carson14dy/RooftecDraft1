@@ -1157,7 +1157,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="pg-tw"><table class="sv-t">
 <thead><tr><th scope="col">Section</th><th scope="col">Pitch</th><th scope="col" class="sv-r">Measured sq</th><th scope="col">How measured</th><sc-if value="{{pgLockMoney}}" hint-placeholder-val="{{true}}"><th scope="col" class="sv-r">Customer price</th></sc-if></tr></thead>
 <tbody>
-<sc-for list="{{pgLockRows}}" as="r" hint-placeholder-count="2"><tr><th scope="row">{{r.name}}</th><td><span class="pg-num">{{r.pitch}}</span></td><td class="sv-r"><span class="pg-num">{{r.sq}}</span></td><td><span class="kit-lab is-measured">measured</span> <span class="pg-sub">on the roof</span></td><sc-if value="{{pgLockMoney}}" hint-placeholder-val="{{true}}"><td class="sv-r"><span class="pg-num">{{r.price}}</span></td></sc-if></tr></sc-for>
+<sc-for list="{{pgLockRows}}" as="r" hint-placeholder-count="2"><tr><th scope="row">{{r.name}}</th><td><span class="pg-num">{{r.pitch}}</span></td><td class="sv-r"><span class="pg-num">{{r.sq}}</span></td><td><span class="kit-lab is-measured">measured</span> <span class="pg-sub">{{r.how}}</span></td><sc-if value="{{pgLockMoney}}" hint-placeholder-val="{{true}}"><td class="sv-r"><span class="pg-num">{{r.price}}</span></td></sc-if></tr></sc-for>
 <tr class="pg-tot"><th scope="row">Total</th><td></td><td class="sv-r"><span class="pg-num">{{pgLockTotal}}</span></td><td></td><sc-if value="{{pgLockMoney}}" hint-placeholder-val="{{true}}"><td class="sv-r">{{pgLockPrice}}</td></sc-if></tr>
 </tbody></table></div>
 <sc-if value="{{pgLockCo}}" hint-placeholder-val="{{true}}"><div class="pg-acts"><a class="sv-btn sv-f" href="{{pgLockCoHref}}">Make a change order</a><a class="kit-act sv-f" href="{{pgLockQHref}}">{{pgLockQT}}</a></div></sc-if>
@@ -8935,7 +8935,7 @@ if (lockV) {
 const rate = J.rate || this.pgRate('PRC-1');
 out.pgLockFind = 'Measurements are frozen in accepted Quote v' + lockV + '. A change makes a change order.';
 out.pgLockLine = 'Measured values behind version ' + lockV + ' are locked. A change goes through a change order.';
-out.pgLockRows = (J.sections || []).map((s) => ({ name: s.name, pitch: s.pitch, sq: n2(s.sq), price: usd(Math.round(s.sq * rate * 100) / 100) }));
+out.pgLockRows = (J.sections || []).map((s) => ({ name: s.name, pitch: s.pitch, sq: n2(s.sq), how: 'on the roof', price: usd(Math.round(s.sq * rate * 100) / 100) }));
 out.pgLockTotal = n2((J.sections || []).reduce((a, s) => a + s.sq, 0)) + ' billable squares';
 out.pgLockPrice = usd(Math.round((J.sections || []).reduce((a, s) => a + s.sq, 0) * rate * 100) / 100) + ' at ' + usd(rate) + ' per square' + (job === 'P-1036' ? ' (roof only; extras are on the Quote tab)' : '');
 out.pgLockMoney = money; out.pgLockCo = !gc; out.pgLockCoHref = 'Project-Production.dc.html#job=' + job + '&s=changes'; out.pgLockQHref = 'Survey2-Quote.dc.html#job=' + job;

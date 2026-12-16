@@ -28,6 +28,10 @@
 | S49 legal fields at prepare (`required_fields`) | `server/agreements.ts` prepare; db 013 | Kept: impossible (the notice must print them); says what to add |
 | `time_zone_mismatch` (CLK-1) | `server/agreements.ts` prepare; db 110/251 | Kept: clock work in another zone |
 | `rule_set_changed`, `rules_pack_changed` | `server/agreements.ts` execute, release, cancel | Kept: frozen agreements (void and prepare again) |
+| Signature needs the agreement delivered first (`not_delivered`; 16 CFR 429.1(a), e-records) | `server/agreements.ts:1537-1568` (`signatureCheck`); db `agreement_signature_guard` (013:902-908, patched by 310) | Next PR of this lane (the database guard needs the same acknowledge twin as the override) |
+| Execute prerequisites: `signature_missing`, `simulated_only`, `document_mismatch` | `packages/domain/src/agreement.ts:101-129` (`executeCheck`); `server/agreements.ts:1708` | Kept: impossible or record integrity (an agreement with no counting signature; simulated signatures never count, invariant 10) |
+| Signature record integrity: `not_a_signer`, `already_signed`, `late_signature`, `version_closed`, `superseded` | `packages/domain/src/agreement.ts:62-90`; `server/agreements.ts:1568` | Kept: state and integrity, not legal rules |
+| Price hold at execute and prepare: `expired`, `validity_unknown` (CLK-10) | `packages/domain/src/agreement.ts:116-118`; `server/agreements.ts:1287` | Not legal (a price rule): gates 2 and 3 lanes |
 | Notice too long, unprintable text | `server/agreements.ts:451`, `:1180` | Kept: impossible (paper) |
 | Oral notice recorded once; simulated signature | `server/agreements.ts:1285`, `:1470` | Kept: record integrity, not a legal stop |
 | Cancelled agreement blocks orders | `server/agreements.ts:1727`; db 013 | Kept: the customer cancelled |
@@ -41,7 +45,7 @@
 
 - `npm run typecheck` clean; `npm test` 373 files passed, 6503 tests passed (1 expected fail, 5 skipped, 1 todo), after merging main.
 - `npm run secrets:check`, `npm run licenses:check`, `npm run constants:check`: clean.
-- Integration (local PostgreSQL 16 + PostGIS, not the CI image): before the main merge, the touched files passed (`legal-ack-gates` 7/7, `a60c-area-clocks` 13/13, `sample-job` 12/12, all `t13-*`, `a33*`, `a15-sweeps*`, `sample-*`, `a36a-production*`, `warning-ack`, `t9-export-restore`). The full suite after the merge: see the PR.
+- Integration (local PostgreSQL 16 + PostGIS, not the CI image): before the main merge, the touched files passed (`legal-ack-gates` 7/7, `a60c-area-clocks` 13/13, `sample-job` 12/12, all `t13-*`, `a33*`, `a15-sweeps*`, `sample-*`, `a36a-production*`, `warning-ack`, `t9-export-restore`). After the last main merge, CI's three database shards (PostgreSQL 18 + PostGIS) passed on `1ceb7b2`; the local full run was stopped unfinished.
 - End-to-end (local, `--workers=1`): `a60c-area-clocks`, `a33d`, `a33c`, `sample-walk-front` and the new `legal1-warn-acknowledge` (a Missoula job and a Sioux Falls job through agreement, deposit and the override to production): 37 passed.
 - New tests: `tests/integration/legal-ack-gates.test.ts`, `tests/e2e/legal1-warn-acknowledge.spec.ts`; rewritten `tests/unit/a60c-agreement-rule-set.test.ts`, the a60c integration and e2e cases that asserted the old 409.
 - Defects found in review and fixed: migrations 340/342 had lost migration 310's sample-purge bypass in `agreement_guard`; a Spanish executed copy could have been handed off; the export omitted `agreement.rule_set`.

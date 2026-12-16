@@ -318,18 +318,19 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
   });
 
   describe("c: acceptance needs the signed file, and CLK-10", () => {
-    it("without a return file, or with another version's file, accept is 409 change_evidence_missing; the version stays approved", async () => {
+    it("without a return file, or with another version's file, accept is 409 acknowledge_required (gates2: no signed copy warns, never stops); the version stays approved and nothing is written", async () => {
       const e = await executedAt(w, "10000.00");
       const f = await executedAt(w, "10000.00");
       const a = await approvedChangeWithFile(e);
       const b = await approvedChangeWithFile(f);
       const none = await acceptChangeApi(w, a.versionId, null);
-      expect([none.status, none.body.error], JSON.stringify(none.body)).toEqual([409, "change_evidence_missing"]);
-      expect(none.body.message).toBe("Upload the customer's signed change order first.");
+      expect([none.status, none.body.error], JSON.stringify(none.body)).toEqual([409, "acknowledge_required"]);
+      expect(none.body.warnings.map((x: { key: string }) => x.key)).toEqual(["change_order.accept_without_signed_copy"]);
+      expect(none.body.message).toContain("No signed copy of change order v2 is on file");
       const foreign = await acceptChangeApi(w, a.versionId, b.fileId);
-      expect([foreign.status, foreign.body.error]).toEqual([409, "change_evidence_missing"]);
+      expect([foreign.status, foreign.body.error]).toEqual([409, "acknowledge_required"]);
       const junk = await acceptChangeApi(w, a.versionId, "not-a-uuid");
-      expect([junk.status, junk.body.error]).toEqual([409, "change_evidence_missing"]);
+      expect([junk.status, junk.body.error]).toEqual([409, "acknowledge_required"]);
       const wrongHash = await acceptChangeApi(w, a.versionId, a.fileId, { documentSha256: "0".repeat(64) });
       expect([wrongHash.status, wrongHash.body.error]).toEqual([409, "document_mismatch"]);
       expect((await one<{ state: string }>("select state from estimate_version where id = $1", [a.versionId])).state).toBe("approved");
@@ -337,7 +338,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       // a return file is refused for a draft change and for a plain quote
       const draft = await preparedChange(w, w.ownerA, e.projectId, { total: "11300.00" });
       const early = await uploadChangeReturn(w, draft.version.id);
-      expect(early.status).toBe(409);
+      expect([early.status, early.body.error]).toEqual([409, "acknowledge_required"]);
       // a version that is not a change keeps its own accept body: the change fields do nothing for it
       const plain = await w.request(w.ownerA, "POST", `/api/quote-versions/${e.versionId}/accept`, { revision: 1, idempotencyKey: "t15-plain-accept-1", returnFileId: a.fileId });
       expect(plain.status).toBe(400);
@@ -347,7 +348,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       const e = await executedAt(w, "10000.00");
       const draft = await preparedChange(w, w.ownerA, e.projectId, { total: NEW_TOTAL });
       const early = await uploadChangeReturn(w, draft.version.id);
-      expect([early.status, early.body.error]).toEqual([409, "change_closed"]);
+      expect([early.status, early.body.error]).toEqual([409, "acknowledge_required"]);
       await approvedChange(w, draft.version.id);
       const id = draft.version.id as string;
       const noMethod = await uploadChangeReturn(w, id, signedChange(), { "x-rooftec-method": "email" });

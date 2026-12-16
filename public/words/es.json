@@ -8264,5 +8264,7 @@
  "app.the-owner-changes-who-is-accountable": "El Propietario cambia quién es el responsable.",
  "app.the-owner-merges-records": "El Propietario une los registros.",
  "app.next-confirm-with-the-customer": "Siguiente: confirmar con el cliente.",
- "app.for-example-x": "Por ejemplo, {1}"
+ "app.for-example-x": "Por ejemplo, {1}",
+ "app.no-signed-form-is-on-file-for-this-change-order-you-can-still-apply-it-you-will-be-asked-t": "No hay un formulario firmado en el expediente de esta orden de cambio. Aun así puede aplicarla: se le pedirá que confirme que no había ninguno.",
+ "app.acknowledge-and-apply": "Confirmar y aplicar"
 }

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   RULES_NOT_SET_NO_STATE,
   RULES_NO_AREA,
+  RULE_SET_UNKNOWN_CLOCK,
+  noticesRequired,
   US_ZONE_ABBREVIATIONS,
   formatLocalTime,
   rulesNotInVersionReason,
@@ -76,5 +78,21 @@ describe("ruleSetFor (A60c)", () => {
     expect(usStateName("XX")).toBeNull();
     expect(usStateName(null)).toBeNull();
     expect(usStateName("constructor")).toBeNull();
+  });
+});
+
+describe("an agreement frozen unknown (legal 1, migration 340)", () => {
+  it("never requires the South Dakota storm notice, whatever the answers; South Dakota is as before", () => {
+    for (const [storm, insurance] of [[true, true], [true, null], [null, null], [false, false]] as const) {
+      expect(noticesRequired({ storm, insurance, ruleSet: "unknown" })).toEqual({ kinds: ["door_to_door_notice"], stormBecause: null });
+    }
+    expect(noticesRequired({ storm: true, insurance: false, ruleSet: "SD" })).toEqual({ kinds: ["door_to_door_notice", "storm_notice"], stormBecause: "storm" });
+    expect(noticesRequired({ storm: null, insurance: null })).toEqual({ kinds: ["door_to_door_notice", "storm_notice"], stormBecause: "unknown" });
+  });
+  it("names its two unknown clock rows with fixed reasons, which the database checks exactly", () => {
+    expect(RULE_SET_UNKNOWN_CLOCK).toEqual({
+      sdSigning: "the state cancellation window is not set (state rules unknown)",
+      hold: "the state cancellation window is not set, so the release time is unknown",
+    });
   });
 });

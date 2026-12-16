@@ -3,6 +3,9 @@ import { type Maybe, known, unknown } from "./unknown";
 /** Which paperwork rule set a job runs under. Only the signed South Dakota pack exists today. */
 export type RuleSetKey = "SD";
 
+/** The rule set an agreement froze at prepare: South Dakota's, or unknown (no state rule applies, only the federal one). Migration 340. */
+export type AgreementRuleSet = "SD" | "unknown";
+
 export const US_STATE_NAMES: Readonly<Record<string, string>> = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
   DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois",

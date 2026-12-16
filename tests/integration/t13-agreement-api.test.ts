@@ -229,7 +229,7 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
       const text = pdfText(record.bytes).join(" ");
       expect(text).toContain("Order hold release: unknown - mail grace is not set (CLK-6) - pending counsel");
       expect(text).not.toMatch(/GMT|UTC/);
-      expect(a.hold).toMatchObject({ status: "held", reasons: expect.arrayContaining(["windows_open"]), canOverride: false });
+      expect(a.hold).toMatchObject({ status: "held", reasons: expect.arrayContaining(["windows_open"]), canOverride: true });
       const replay = await execute(w, { id: a.id, revision: a.revision }, r.owner);
       expect(replay.status).toBe(409);
       expect(replay.body.error).toBe("already_executed");

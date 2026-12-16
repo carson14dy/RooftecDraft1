@@ -23,7 +23,7 @@ import { WORD_FILES, words as serverWords } from "../../server/words";
 import { FDoc } from "../support/fake-dom";
 import { NO_PEOPLE, viewerRecord } from "../support/viewer-record";
 // @ts-expect-error: plain JavaScript module without type declarations
-import { designFrom, findProblems, problems } from "../../scripts/words-check.mjs";
+import { designFrom, duplicateKeys, findProblems, problems } from "../../scripts/words-check.mjs";
 // @ts-expect-error: plain JavaScript module without type declarations
 import { plan } from "../../scripts/ci-changes.mjs";
 
@@ -41,6 +41,12 @@ describe("the word files and their check (npm run words:check)", () => {
     expect(problems()).toEqual([]);
     expect(Object.keys(en)).toEqual(Object.keys(es));
     expect(Object.keys(en).length).toBeGreaterThan(3000);
+  });
+
+  it("finds a key spelled twice in a word file (JSON.parse would keep the later row silently), and the real files have none", () => {
+    expect(duplicateKeys('{\n "app.you": "You",\n "app.x": "X",\n "app.you": "you"\n}')).toEqual(["app.you"]);
+    expect(duplicateKeys('{\n "app.a": "x: \\"app.a\\": y",\n "app.b": "B"\n}')).toEqual([]);
+    for (const f of ["en", "es"]) expect(duplicateKeys(readFileSync(join(ROOT, `public/words/${f}.json`), "utf8"))).toEqual([]);
   });
 
   it("fails on a key without its twin, an empty text, a dropped marker, a stale design row and a word asked for that no file holds", () => {

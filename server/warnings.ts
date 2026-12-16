@@ -47,6 +47,21 @@ export async function warningStates(c: pg.PoolClient, subject: Subject, warnings
 }
 
 /**
+ * The warnings already acknowledged on a subject whose key starts with `keyPrefix`, as they were worded and acknowledged (oldest first). A reading screen shows
+ * them after the facts that raised them are gone (the agreement executed, the hold released); no warning is made up here, and none is pending.
+ */
+export async function acknowledgedOn(c: pg.PoolClient, subject: Pick<Subject, "table" | "id">, keyPrefix: string): Promise<WarningView[]> {
+  const { rows } = await c.query<{ key: string; text: string; values: Record<string, unknown>; fingerprint: string; at: Date; name: string | null }>(
+    `select a.warning_key as key, a.warning_text as text, a.warning_values as values, a.fingerprint, a.acknowledged_at as at, n.name
+       from warning_ack a left join company_member_names() n on n.user_id = a.acknowledged_by
+      where a.subject_table = $1 and a.subject_id = $2 and starts_with(a.warning_key, $3)
+      order by a.seq`,
+    [subject.table, subject.id, keyPrefix],
+  );
+  return rows.map((r) => ({ key: r.key, text: r.text, values: r.values, fingerprint: r.fingerprint, acknowledged: { by: r.name ?? "not recorded", at: r.at.toISOString() } }));
+}
+
+/**
  * Records the acknowledgements a request names (`body.acknowledge`, fingerprints; absent is none) for the warnings that are pending, in the caller's
  * transaction. Then, if any warning is still not acknowledged, throws 409 acknowledge_required (message: the first pending text; `warnings`: every
  * warning as warningStates reads it, so the rows this call would have written are not yet shown). A fingerprint that matches no current warning is

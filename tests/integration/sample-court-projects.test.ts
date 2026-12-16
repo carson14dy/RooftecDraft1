@@ -1,4 +1,3 @@
-import { appendFileSync } from "node:fs";
 import { unzipSync, strFromU8 } from "fflate";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -52,6 +51,9 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
       accrual: await get("/api/reports/cpa-export.csv?from=2000-01-01&to=2999-12-31&basis=accrual"),
       receivables: await get("/api/receivables/by-job"),
       counts: await get("/api/counts/sources"),
+      quoteCounts: await get("/api/counts/quotes"),
+      margin: await get("/api/margin/by-job"),
+      unpaid: await get("/api/receivables/unpaid-by-age"),
       index: await get("/api/index/jobs.csv"),
     };
   };
@@ -79,6 +81,8 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     await newProject(w, owner(), "1 Real Rd", { state: "MT", lat: 46.87, lng: -113.99 });
     // The Owner's default task list (the first task makes one) belongs to the baseline, not to the sample.
     expect((await api("POST", "/api/tools/tasks", { idempotencyKey: "real-task-0001", title: "A real task" })).status).toBe(201);
+    // The company-wide totals are off until the Owner turns them on (as the totals test does): with them off the readers below would answer an error and prove nothing.
+    expect((await api("POST", "/api/company/revenue-switch", { role: "owner_admin", on: true, confirmed: true })).status).toBe(200);
     baselineSnapshot = await snapshot();
     baselineAuditCore = await auditCore();
     baselineTotals = await totals();
@@ -92,12 +96,12 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     const t0 = Date.now();
     const r = await api("POST", "/api/sample-job");
     addSeconds = (Date.now() - t0) / 1000;
-    appendFileSync(process.env.SC_LOG ?? "/dev/null", `TIMED ADD ${addSeconds.toFixed(1)} s\n`);
+    // Measured at 7 to 8 seconds locally: one request is fine (no one-lot-per-request split). A generous bound, so a slow runner does not fail it.
+    expect(addSeconds).toBeLessThan(120);
     expect(r.status, JSON.stringify(r.body).slice(0, 600)).toBe(201);
     lots = r.body.lots;
     expect(lots).toHaveLength(12);
     expect(r.body.failedSteps, JSON.stringify(r.body.failedSteps)).toBeUndefined();
-    for (const l of lots) appendFileSync(process.env.SC_LOG ?? "/dev/null", `LOT ${l.lot} ${l.stage}: ${l.steps.map((s) => `${s.step}=${s.result}${s.reason ? `(${s.reason})` : ""}`).join("; ")}\n`);
     expect((await q("select count(*)::int as n from project where sample and company_id = $1", [w.companyA]))[0].n).toBe(12);
     expect((await q("select count(*)::int as n from project where sample and company_id = $1 and job_number >= 90001", [w.companyA]))[0].n).toBe(12);
     expect(MARKER_TITLE).not.toBe(LEGACY_MARKER_TITLE);
@@ -181,11 +185,24 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     expect(v).toHaveLength(1);
     expect(v[0]).toMatchObject({ state: "draft", total_cents: null, price_basis: "insurance" });
     expect(v[0].total_unknown_reason).toBeTruthy();
-    appendFileSync(process.env.SC_LOG ?? "/dev/null", `LOT 6 UNKNOWN REASON ${v[0].total_unknown_reason}\n`);
     expect((await q("select count(*)::int as n from inspection_finding where project_id = $1 and note like '%terracotta tile roof%'", [p.id]))[0].n).toBe(1);
     // A draft has no customer document: nothing prints a made-up total.
     const id = (await q("select id from estimate_version where project_id = $1", [p.id]))[0].id;
     expect((await w.fetchBytes(owner(), `/api/quote-versions/${id}/document.pdf`)).status).toBe(404);
+  });
+
+  it("the app itself reads lots 1 to 6 at their steps (overview and pipeline), not only the layout's constants", async () => {
+    const pipeline = (await api("GET", "/api/pipeline")).body.rows as Array<{ id: string; sample: boolean }>;
+    const seen: string[] = [];
+    for (let lot = 1; lot <= 6; lot++) {
+      const p = await lotProject(lot);
+      const overview = (await api("GET", `/api/projects/${p.id}/overview`)).body;
+      expect(overview.sample).toBe(true);
+      expect(pipeline.find((r) => r.id === p.id)?.sample).toBe(true);
+      seen.push(`${lot}:${overview.step?.key ?? overview.step?.label}`);
+    }
+    // Every one of the six is still before the agreement: the app reads a lead, not a signed or executed job.
+    for (let lot = 1; lot <= 6; lot++) expect((await q("select count(*)::int as n from agreement where project_id = $1", [(await lotProject(lot)).id]))[0].n).toBe(0);
   });
 
   it("every one of the twelve has its customer and wants-and-needs files, and the project export carries them", async () => {
@@ -217,7 +234,6 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
       // The job_document table and its file names are in the export too.
       expect(zip["csv/job_document.csv"], `lot ${lot}`).toBeTruthy();
       expect(printable(zip["csv/job_document.csv"]!)).toContain("Sample customer and household.pdf");
-      if (lot === 3 || lot === 7) appendFileSync(process.env.SC_LOG ?? "/dev/null", `EXPORT lot ${lot}: ${names.length} files: ${names.join(", ")}\n`);
       // The tool notes are not in the export (the manifest says so), which is why no data rides in one.
       expect(names).not.toContain("csv/tool_note.csv");
     }
@@ -249,7 +265,10 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
   });
 
   it("real totals and counts are unchanged by twelve sample projects", async () => {
-    expect(await totals()).toEqual(baselineTotals);
+    const now = await totals();
+    expect(now).toEqual(baselineTotals);
+    // The readers answer values, not the "totals are off" error, so the comparison means something.
+    for (const [name, body] of Object.entries(now)) expect(body, name).not.toContain("revenue_totals_off");
     expect((await q("select count(*)::int as n from project where not sample"))[0].n).toBe(1);
     expect((await q("select last_number from job_counter where company_id = $1", [w.companyA]))[0].last_number).toBeLessThan(90001);
   });
@@ -282,6 +301,31 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     expect((await q("select count(*)::int as n from estimate_version where project_id = $1", [p.id]))[0].n).toBe(versions);
     expect((await q("select count(*)::int as n from job_document where project_id = $1", [p.id]))[0].n).toBe(2);
     expect((await api("GET", "/api/sample-job")).body.lots.every((l: { complete: boolean }) => l.complete)).toBe(true);
+  });
+
+  it("Add resumes lots 3, 5 and 6 too: closing notes out, a second Add redoes only those lots, with no failed or key_reused step and no doubled link, version or file", async () => {
+    const ids = [] as string[];
+    for (const lot of [3, 5, 6]) ids.push((await lotProject(lot)).id);
+    await w.pool.query("delete from tool_note where project_id = any($1) and title = $2", [ids, MARKER_TITLE]);
+    const count = async (table: string) => (await q(`select count(*)::int as n from ${table} where project_id = any($1)`, [ids]))[0].n as number;
+    const before = { links: await count("inspection_photo"), versions: await count("estimate_version"), options: await count("estimate_option"), docs: await count("job_document"), photos: await count("photo"), answers: await count("inspection_answer"), findings: await count("inspection_finding"), permits: await count("permit") };
+    const snap = await snapshot();
+    const again = await api("POST", "/api/sample-job");
+    expect(again.status, JSON.stringify(again.body).slice(0, 600)).toBe(201);
+    expect(again.body.failedSteps).toBeUndefined();
+    const steps = (again.body.lots as Lot[]).filter((l) => [3, 5, 6].includes(l.lot)).flatMap((l) => l.steps.map((s) => ({ lot: l.lot, ...s })));
+    expect(steps.filter((s) => s.result === "failed" || s.reason === "key_reused")).toEqual([]);
+    // The finding's photo links are found again, not made twice, and the quotes are replayed by their keys.
+    expect(steps.find((s) => s.lot === 3 && s.step === "photo_links")).toMatchObject({ result: "present" });
+    expect(steps.find((s) => s.lot === 3 && s.step === "inspection")).toMatchObject({ result: "present" });
+    expect(steps.filter((s) => ["customer_file", "wants_file", "insurance_file", "inspection_file", "permit", "inspection_checklist", "consent"].includes(s.step)).filter((s) => s.result.startsWith("added"))).toEqual([]);
+    // Only the closing notes are new rows: the other steps that read "added" on a resume (photos, measurements) replay by fixed keys and ids.
+    expect(differing(snap, await snapshot())).toEqual(["tool_note"]);
+    expect({ links: await count("inspection_photo"), versions: await count("estimate_version"), options: await count("estimate_option"), docs: await count("job_document"), photos: await count("photo"), answers: await count("inspection_answer"), findings: await count("inspection_finding"), permits: await count("permit") }).toEqual(before);
+    // Lot 5's two approved versions and lot 6's one held draft are as they were.
+    expect((await q("select state from estimate_version where project_id = $1 order by number, id", [ids[1]])).map((v) => v.state)).toEqual(["approved", "approved"]);
+    expect(steps.find((s) => s.lot === 5 && s.step === "quote")).toMatchObject({ result: "present" });
+    expect(steps.find((s) => s.lot === 6 && s.step === "quote")).toMatchObject({ result: "held", reason: "acknowledge_required" });
   });
 
   it("Remove leaves every table as before the Add (the audit trail one row longer), and removes the files", async () => {

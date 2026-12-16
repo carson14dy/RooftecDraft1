@@ -505,11 +505,11 @@ async function measureJob(request: Requester, steps: StepResult[], job: { projec
     const studio = { "content-type": STUDIO_MEDIA_TYPE };
     const base = `/api/projects/${job.projectId}/studio-imports`;
     const preview = heldUnless(await request("POST", `${base}/preview`, bytes, studio), [200]).body;
-    const structure = heldUnless(await request("POST", `/api/properties/${job.propertyId}/structures`, { name: "House", kind: "house", idempotencyKey: `${keyBase}-structure` }), [200, 201]).body;
+    const structure = heldUnless(await request("POST", `/api/properties/${job.propertyId}/structures`, { name: "House", kind: "house", key: `${keyBase}-structure` }), [200, 201]).body;
     const pitchLine = (preview.lines as Array<{ kind: string; value: number | null }>).find((l) => l.kind === "pitch");
     const section = heldUnless(
       await request("POST", `/api/structures/${structure.id}/sections`, {
-        idempotencyKey: `${keyBase}-section`,
+        key: `${keyBase}-section`,
         name: "Main roof",
         system: entered.system ?? "asphalt_shingle",
         stories: entered.stories ?? 1,
@@ -533,12 +533,11 @@ async function quoteOption(
   projectId: string,
   keyBase: string,
   choices: { optionId: string | null; basis: "cash" | "insurance"; extras?: Array<{ description: string; amount: string }>; workNotIncluded?: string[] },
-): Promise<{ id: string; approved: boolean; reason?: string }> {
-  const page = heldUnless(await request("GET", `/api/projects/${projectId}/quote`), [200]).body;
-  const options = page.options as Array<{ id: string; position: number }>;
-  const option = choices.optionId === null ? options.find((o) => o.position === 1) : options.find((o) => o.id === choices.optionId);
-  const head = option ? ((page.versions as Array<{ id: string; optionId: string }>).filter((v) => v.optionId === option.id).at(-1)?.id ?? null) : null;
-  const prepared = heldUnless(
+): Promise<{ id: string; approved: boolean; reason?: string; fresh: boolean }> {
+  // The first version of an option is prepared on no head. A second Add replays that same request by its key (the key is checked before the head), so a
+  // version already made is found again, never re-prepared; with the latest head read here the replay would be a different request (key_reused).
+  const head = null;
+  const preparedReply = heldUnless(
     await request("POST", `/api/projects/${projectId}/quote-versions`, {
       idempotencyKey: `${keyBase}-quote`,
       ...(choices.optionId === null ? {} : { optionId: choices.optionId }),
@@ -548,18 +547,19 @@ async function quoteOption(
       ...(choices.workNotIncluded ? { workNotIncluded: choices.workNotIncluded } : {}),
     }),
     [200, 201],
-  ).body;
+  );
+  const prepared = preparedReply.body;
   const id: string = prepared.version.id;
   const read = heldUnless(await request("GET", `/api/quote-versions/${id}`), [200]).body;
   // A version already approved (a second Add replays the prepare) is not approved twice.
-  if (read.version.state === "approved") return { id, approved: true };
+  if (read.version.state === "approved") return { id, approved: true, fresh: false };
   try {
     heldUnless(await request("POST", `/api/quote-versions/${id}/approve`, { revision: read.version.revision, snapshotSha256: read.hashes.snapshotSha256 }), [200]);
   } catch (error) {
-    if (error instanceof Held) return { id, approved: false, reason: error.reason };
+    if (error instanceof Held) return { id, approved: false, reason: error.reason, fresh: true };
     throw error;
   }
-  return { id, approved: true };
+  return { id, approved: true, fresh: true };
 }
 
 /** The draft quote at the SAMPLE direct rate; an unknown total needs the Owner's acknowledgement before approval, which Add leaves to the Owner, so it stays a draft (held). Returns the prepared version's id (a draft when the approval is held) or null. */
@@ -569,7 +569,7 @@ async function quoteJob(request: Requester, steps: StepResult[], projectId: stri
     const r = await quoteOption(request, projectId, keyBase, { optionId: null, basis });
     out = { id: r.id, approved: r.approved };
     if (!r.approved) throw new Held("held", r.reason ?? "approval_held");
-    return "added, approved";
+    return r.fresh ? "added, approved" : "present";
   });
   return out;
 }
@@ -586,7 +586,7 @@ async function secondOption(request: Requester, steps: StepResult[], projectId: 
       workNotIncluded: ["Sample: gutters are not part of this quote", "Sample: painting and landscaping are not part of this quote"],
     });
     if (!r.approved) throw new Held("held", r.reason ?? "approval_held");
-    return "added, approved";
+    return r.fresh ? "added, approved" : "present";
   });
 }
 
@@ -743,7 +743,7 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
       const tile = info.roofColour === "terracotta";
       const made = heldUnless(
         await request("POST", `/api/projects/${lead.projectId}/inspection/findings`, {
-          idempotencyKey: `${keyBase}-finding`,
+          key: `${keyBase}-finding`,
           kind: "pre_existing_damage",
           note: tile
             ? `Sample: hail damage on the old ${info.roofColour} tile roof (built about ${info.builtAbout}): cracked and chipped tiles, from the sample hail report of 2026-07-14 (1.25 in).`
@@ -803,8 +803,8 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
     // The damage finding shows in its photos: the first two rig photos are linked to it through the real inspection route (a photo already linked is left).
     if (plan.finding && findingId !== null && info.rig.length > 0) {
       await attemptTo(steps, "photo_links", async () => {
-        const page = heldUnless(await request("GET", `/api/projects/${lead.projectId}/inspection`), [200]).body as { findings: Array<{ id: string; photos?: unknown[] }> };
-        if ((page.findings.find((f) => f.id === findingId)?.photos?.length ?? 0) > 0) return "present";
+        const page = heldUnless(await request("GET", `/api/projects/${lead.projectId}/inspection`), [200]).body as { findings: Array<{ current: { id: string }; history: Array<{ id: string }>; photos: unknown[] }> };
+        if ((page.findings.find((f) => f.history.some((h) => h.id === findingId))?.photos.length ?? 0) > 0) return "present";
         let n = 0;
         for (const r of info.rig.slice(0, 2)) {
           heldUnless(await request("POST", `/api/projects/${lead.projectId}/inspection/photos`, { photoId: photoIdFor(lead.projectId, `lot-${info.lot}/${r.file}`), target: { findingId } }), [200, 201]);
@@ -882,7 +882,7 @@ async function addMainJob(request: Requester, env: LotEnv & { options: AddOption
   await attempt("inspection", async () => {
     const finding = heldUnless(
       await request("POST", `/api/projects/${projectId}/inspection/findings`, {
-        idempotencyKey: `${keyBase}-finding`,
+        key: `${keyBase}-finding`,
         kind: "pre_existing_damage",
         note: "Sample: hail damage on the south slope shingles, bruised and cracked, from the sample hail report of 2026-07-14 (1.25 in).",
       }),

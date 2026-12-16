@@ -34,6 +34,9 @@ Carson, 2026-12-16 (through the coordinator): "I also want you to treat each of 
 - **What it leaves out** (`server/project-history.ts:100`, the manifest): `tool_note`, `tool_task`, `tool_list`, `notification`, `project_step_entered`, and the `contact` and `contact_point` tables (a contact is not a grandchild table, so `project_contact.csv` holds ids only).
 - **Consequence:** a note (`/api/tools/notes`) cannot carry the customer or wants-and-needs data, and the export holds no phone number. Both sheets are job files (kind Other) and repeat the primary contact's name, phone and email; the zip holds the PDFs and `csv/job_document.csv` holds their names. The closing marker stays a tool note, as before (it is not data). Tested for all twelve lots in `tests/integration/sample-court-projects.test.ts`.
 
+### What the app itself reads (overview step, not the layout's constants)
+Lots 1 to 4 read at the step "Leads", lots 5 and 6 at "Quote" (lot 6's held draft quote is a quote in progress); none has an agreement. The sample permit on lot 3 and the inspection summary (kind `inspection_document`, which only the Index's document list reads, as "Inspection report") move no step.
+
 ### Per lot (from the timed Add)
 1 new_lead; 2 inspection_booked; 3 inspected (permit, report, summary, claim); 4 measured; 5 quoted (two options approved); 6 inspected (quote held `acknowledge_required`); 7 main_job; 8 quoted; 9 signed, 10 in_production and 12 completed all held at `agreement` (`required_fields`: the company's own legal details, which Add never writes) and the stage `agreement_not_executed`; 11 come_back (knock held `no_peddler_licence_on_file`).
 
@@ -42,13 +45,22 @@ Carson, 2026-12-16 (through the coordinator): "I also want you to treat each of 
 - **Photos only after a visit.** Lots 1, 2 and 11 have no photos or measurements (no site visit has happened); lots 3 to 6, 8 to 10 and 12 get the front photo and eight rig photos.
 - **Insurance lots are 3 and 6** (hail damage on both); lot 6's quote uses the insurance price basis. Every other lot is retail.
 - **Upgrade prices.** Lot 5 option 2's extras ("SAMPLE upgrade: ..." at $800 and $250 a line) are made-up whole-dollar amounts, in the spirit of the SAMPLE prices: labelled SAMPLE, never a real rate.
-- **Lot 6 stays inspected.** The engine has no tile system; Add never acknowledges to force an approval.
+- **Lot 6 stays inspected.** The brief calls its roof terracotta tile, but the manifest's measured category is asphalt and the app has no tile system (`ROOF_SYSTEMS`), so the section is entered as "other" (the honest word for tile) and the engine does not price it; Add never acknowledges to force an approval. If Carson would rather enter it as asphalt shingles, lot 6 would price.
 - **Consent.** The consent route is used for the one preferred channel of each home; other channels stay unknown. Lot 7's consent stays unrecorded as it was.
-- **Lot 11** becomes a lead (a project) while keeping its canvass knock; lots 1 to 3 lose their canvass statuses (a new lead is not "not interested").
+- **Lot 11** becomes a lead (a project) while keeping its canvass knock; lots 2 to 4 lose their canvass statuses (lot 2 "no answer", lot 3 "not interested" and lot 4 "interested" would contradict a booked or finished inspection).
 - **No legal or Montana values** are written; the agreement holds on the company's missing legal details, as for a real job.
 
 ### Unfielded items for Carson (no app field; the data is in the job files)
 Household members as people on the job; contact time and manner beyond per-channel consent; shingle line and colour; gutters and ridge vent as customer choices; upgrades as choices; budget range; timeline and deadlines; insurance claim, adjuster and deductible (a claim record); concerns (HOA, pets, landscaping, driveway, noise, kids, working from home); access and parking; a roof-inspection report PDF (the app's report is the permit's); a tile roof system.
+
+### Found and fixed while building
+- The structure, section and inspection-finding routes read the idempotency key as `key` (`server/properties.ts:59`), not `idempotencyKey`, so Add's keys on them were ignored and a resumed lot would have made a second structure, section and finding. Add now sends `key`; the resume test for lots 3, 5 and 6 pins it.
+- A quote prepared again on a resume was read with the latest head and was a different request (409 `key_reused`); a first version is now always prepared on no head, so the replay finds it by its key.
+
+### Things the next lane should know
+- **Export audit rows survive Remove.** `POST /projects/:id/export` writes an audit row (`export`) that is not a sample record, so Remove leaves it; "Remove leaves every table as before" holds for tables, and the trail keeps those rows plus the one `sample_job` row.
+- **Resume wording.** On a resumed lot, steps that replay by fixed keys or ids (photos, measurements) still read "added"; the tables do not change (tested).
+- **Lists are not filtered for sample jobs:** `/api/quality/draft-vs-measured`, like the pipeline and the Index list, shows sample jobs (flagged where the payload has the flag); the money and count readers (CPA, accrual, receivables, margin, unpaid by age, counts) leave them out.
 
 ### Checks
 See the task record.

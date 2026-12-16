@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { RECORDED_RATES } from "./rates";
+import { SAMPLE_STORE_LABEL, SAMPLE_STORE_REF } from "./sample-prices";
 import type express from "express";
 import type pg from "pg";
 
@@ -67,17 +68,23 @@ export interface LoadedProduct {
   coverageSource: string | null;
   active: boolean;
   revision: number;
+  /** Migration 312: a SAMPLE product (made up, for sample jobs only). */
+  sample: boolean;
   events: EventRow[];
 }
 
 /** numeric(12,4) text without trailing zeros: "1000.0000" → "1000", "32.8000" → "32.8". */
 const trimDecimal = (v: string | null): string | null => (v === null ? null : v.includes(".") ? v.replace(/0+$/, "").replace(/\.$/, "") : v);
 
-/** One query: the products (active only, all, or one) with every price event, in seq order. */
-export async function loadProducts(c: pg.PoolClient, options: { activeOnly: boolean; id?: string }): Promise<LoadedProduct[]> {
+/**
+ * One query: the products (active only, all, or one) with every price event, in seq order. `sample` is required (sample 2c): false reads the real
+ * price book only, true the SAMPLE one only, "any" both (a lookup by id inside the price-book routes). A real job's pricing passes false, a sample
+ * job's true (server/draft-quote.ts loadPricingInputs is the one pricing reader), so a sample row never reaches a real quote.
+ */
+export async function loadProducts(c: pg.PoolClient, options: { activeOnly: boolean; sample: boolean | "any"; id?: string }): Promise<LoadedProduct[]> {
   const ms = (col: string) => `floor(extract(epoch from ${col}) * 1000)::bigint::text`;
   const { rows } = await c.query<Omit<LoadedProduct, "events"> & { events: EventRow[]; recipe_line: RecipeLineKey; package_unit: PackageUnit; coverage_source: string | null }>(
-    `select p.id, p.recipe_line, p.sku, p.name, p.package_unit, p.coverage::text as coverage, p.coverage_source, p.active, p.revision,
+    `select p.id, p.recipe_line, p.sku, p.name, p.package_unit, p.coverage::text as coverage, p.coverage_source, p.active, p.revision, p.sample,
             coalesce((select json_agg(json_build_object('id', e.id, 'seq', e.seq::text, 'kind', e.kind, 'cents', e.price_cents::text,
                         'source', e.source, 'observedAt', e.observed_at, 'observedAtMs', ${ms("e.observed_at")}, 'storeLabel', e.store_label,
                         'storeRef', e.store_ref, 'reason', e.reason, 'outcome', e.outcome,
@@ -85,9 +92,9 @@ export async function loadProducts(c: pg.PoolClient, options: { activeOnly: bool
                         'enteredAtMs', ${ms("e.entered_at")}) order by e.seq)
                       from price_event e where e.company_id = p.company_id and e.product_id = p.id), '[]') as events
        from product p
-      where ($1::uuid is null or p.id = $1) ${options.activeOnly ? "and p.active" : ""}
+      where ($1::uuid is null or p.id = $1) ${options.activeOnly ? "and p.active" : ""} ${options.sample === "any" ? "" : "and p.sample = $2"}
       order by p.recipe_line, p.active desc, p.created_at, p.id`,
-    [options.id ?? null],
+    options.sample === "any" ? [options.id ?? null] : [options.id ?? null, options.sample],
   );
   return rows.map((r) => ({
     id: r.id,
@@ -99,6 +106,7 @@ export async function loadProducts(c: pg.PoolClient, options: { activeOnly: bool
     coverageSource: r.coverage_source,
     active: r.active,
     revision: r.revision,
+    sample: r.sample,
     events: r.events,
   }));
 }
@@ -273,7 +281,7 @@ function priceCents(value: unknown): bigint {
 }
 
 async function getProduct(c: pg.PoolClient, id: string): Promise<LoadedProduct> {
-  const found = (await loadProducts(c, { activeOnly: false, id }))[0];
+  const found = (await loadProducts(c, { activeOnly: false, sample: "any", id }))[0];
   if (!found) throw new HttpError(404, "not_found", "Not found.");
   return found;
 }
@@ -282,13 +290,16 @@ async function getProduct(c: pg.PoolClient, id: string): Promise<LoadedProduct> 
  * Refuses a SKU on another active product, or a second active product on a recipe line (Dec. 11), with 409. A
  * retired product keeps its SKU, so its replacement can be added under the same one (review F18).
  */
+/** A collision is within one kind: a real product and a SAMPLE one never collide (migration 312). The kind is the product's own, or the request's tag for a new one. */
+const SAME_KIND = "sample = coalesce((select s.sample from product s where s.id = $2), coalesce(current_setting('rooftec_sample.add', true), '') = 'on')";
+
 async function assertNoCollision(c: pg.PoolClient, sku: string | null, activeOnLine: RecipeLineKey | null, except: string | null): Promise<void> {
   if (sku !== null) {
-    const { rowCount } = await c.query("select 1 from product where sku = $1 and active and id is distinct from $2", [sku, except]);
+    const { rowCount } = await c.query(`select 1 from product where sku = $1 and active and id is distinct from $2 and ${SAME_KIND}`, [sku, except]);
     if (rowCount) throw new HttpError(409, "duplicate", `SKU ${sku} is already on an active product in the pricebook.`);
   }
   if (activeOnLine !== null) {
-    const { rowCount } = await c.query("select 1 from product where recipe_line = $1 and active and id is distinct from $2", [activeOnLine, except]);
+    const { rowCount } = await c.query(`select 1 from product where recipe_line = $1 and active and id is distinct from $2 and ${SAME_KIND}`, [activeOnLine, except]);
     if (rowCount) throw new HttpError(409, "duplicate", "That recipe line already has an active product: deactivate it first (one product per line, Dec. 11).");
   }
 }
@@ -299,7 +310,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
 
   api.get("/pricebook", route("pricebook.read", async (_req, actor: Actor, c) => {
     const costs = seesSupplierPrices(actor);
-    const products = await loadProducts(c, { activeOnly: false });
+    const products = await loadProducts(c, { activeOnly: false, sample: false });
     const nowMs = now();
     const lineMay = pricebookMay(actor);
     const notices = [
@@ -339,7 +350,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
   // labor rates, with no customer rate (PRC-1 to PRC-3), add-on, hidden-condition price, overhead or margin. Whoever holds purchase.read.
   api.get("/pricebook/costs", route("purchase.read", async (_req, _actor, c) => {
     const nowMs = now();
-    const products = await loadProducts(c, { activeOnly: false });
+    const products = await loadProducts(c, { activeOnly: false, sample: false });
     return {
       body: {
         constantsVersion: settings.version,
@@ -579,12 +590,14 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
       throw new HttpError(409, "key_reused", "This key was already used for a different request.");
     };
     if (await replayEvent()) return respond(200);
+    // A SAMPLE product's prices are stamped with the SAMPLE store, never Carson's real one (MAT-3, MAT-4).
+    const sampleProduct = (await getProduct(c, productId)).sample;
     const { rows } = await c.query<{ id: string }>(
       `insert into price_event (company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref, reason, idempotency_key, entered_by)
        values (app_company_id(), $1, $2, $3, $4, case when $2::price_event_kind = 'observed' then coalesce($5::timestamptz, now()) end,
                case when $2::price_event_kind = 'observed' then $6 end, case when $2::price_event_kind = 'observed' then $7 end, $8, $9, $10)
        on conflict do nothing returning id`,
-      [productId, e.kind, want.price_cents, want.source, e.kind === "observed" ? e.observedAt : null, settings.storeLabel, settings.storeRef, want.reason, key ?? null, actor.userId],
+      [productId, e.kind, want.price_cents, want.source, e.kind === "observed" ? e.observedAt : null, sampleProduct ? SAMPLE_STORE_LABEL : settings.storeLabel, sampleProduct ? SAMPLE_STORE_REF : settings.storeRef, want.reason, key ?? null, actor.userId],
     );
     if (rows[0]) return respond(201);
     if (await replayEvent()) return respond(200);

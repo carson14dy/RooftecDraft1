@@ -3,13 +3,14 @@
 // the routes read `key`); a PATCH carries the `revision` the person read (invariant 7). A correction or retraction needs a reason, checked here before any
 // request. A save of several calls (a new section, then its overhang, then its area) is a `Ticket`: each step has its own key, a step that went through is
 // not sent again, and a second Save after a failure resumes at the step that failed (so an edited value never meets its first key).
+import { type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { newKey } from "../../../lib/api";
 import { t } from "./words";
 
 export type Fetch = typeof fetch;
 export type Done<T = unknown> =
   | { ok: true; body: T }
-  | { ok: false; status: number; code: string; message: string; details?: { changedBy?: string | null; changedAt?: string | null }; headId?: string | null };
+  | { ok: false; status: number; code: string; message: string; details?: { changedBy?: string | null; changedAt?: string | null }; headId?: string | null; /** A 409 acknowledge_required: not a refusal, the warnings the person may acknowledge (docs/spec/acknowledge.md). */ warnings?: WarningView[] };
 
 export async function send<T>(f: Fetch, method: string, path: string, json?: unknown): Promise<Done<T>> {
   let res: Response;
@@ -30,7 +31,7 @@ export async function send<T>(f: Fetch, method: string, path: string, json?: unk
   } catch {
     body = { message: text };
   }
-  if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), details: body?.details, headId: body?.headId ?? null };
+  if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), details: body?.details, headId: body?.headId ?? null, ...(res.status === 409 && body?.error === "acknowledge_required" && Array.isArray(body?.warnings) ? { warnings: body.warnings as WarningView[] } : {}) };
   return { ok: true, body: body as T };
 }
 
@@ -47,8 +48,11 @@ export interface Ticket {
   done: string[];
   sectionId: string | null;
   revision: number | null;
+  /** The fingerprints of the warnings the person acknowledged on this save: each write of the save sends them again (docs/spec/acknowledge.md). */
+  ack: string[];
 }
-export const newTicket = (): Ticket => ({ keys: {}, done: [], sectionId: null, revision: null });
+export const newTicket = (): Ticket => ({ keys: {}, done: [], sectionId: null, revision: null, ack: [] });
+const withAck = <T extends Record<string, unknown>>(body: T, k: Ticket): T => (k.ack.length ? withAcknowledged(body, k.ack) : body);
 export const keyOf = (k: Ticket, step: string): string => (k.keys[step] ??= newKey());
 
 /** Run the steps in order; a step already done is skipped; the first refusal stops the save and is returned. */
@@ -94,17 +98,17 @@ export interface AreaIn {
   reason?: string | null;
 }
 
-const areaBody = (projectId: string, sectionId: string, a: AreaIn, key: string) => ({
+const areaBody = (projectId: string, sectionId: string, a: AreaIn, key: string, k: Ticket) => withAck({
   key, kind: a.kind, sectionId, method: a.method, source: a.source, value: a.value,
   ...(a.kind === "plan_area" ? { footprintEdge: a.footprintEdge ?? "walls" } : {}),
   ...(a.includesWaste && a.method === "typed_report_total" ? { includesWaste: true } : {}),
-  ...(a.supersedes ? { supersedes: a.supersedes, reason: clean(a.reason) } : {}),
-});
+  // A blank reason is not sent: the server warns, and Acknowledge stores "No reason given (warning acknowledged)."
+  ...(a.supersedes ? { supersedes: a.supersedes, ...(clean(a.reason) ? { reason: clean(a.reason) } : {}) } : {}),
+}, k);
 
 /** Record an area, or correct the one on file (supersedes + reason). */
-async function postArea(f: Fetch, projectId: string, sectionId: string, a: AreaIn, key: string): Promise<Done> {
-  if (a.supersedes && !clean(a.reason)) return refuse(t("Say why the measured value changes."));
-  return send(f, "POST", `/api/projects/${projectId}/measurements`, areaBody(projectId, sectionId, a, key));
+async function postArea(f: Fetch, projectId: string, sectionId: string, a: AreaIn, key: string, k: Ticket): Promise<Done> {
+  return send(f, "POST", `/api/projects/${projectId}/measurements`, areaBody(projectId, sectionId, a, key, k));
 }
 
 // ---------- structures ----------
@@ -152,7 +156,7 @@ export async function addSection(f: Fetch, projectId: string, structureId: strin
       if (r.ok) k.revision = r.body.revision;
       return r;
     }] as [string, () => Promise<Done>]]),
-    ...(v.area === null ? [] : [["area", () => postArea(f, projectId, k.sectionId!, v.area!, keyOf(k, "area"))] as [string, () => Promise<Done>]]),
+    ...(v.area === null ? [] : [["area", () => postArea(f, projectId, k.sectionId!, v.area!, keyOf(k, "area"), k)] as [string, () => Promise<Done>]]),
   ]);
 }
 
@@ -179,23 +183,21 @@ export async function editSection(f: Fetch, projectId: string, v: SectionEdit, k
   };
   const list: Array<[string, () => Promise<Done>]> = [];
   if (Object.keys(patch).length) list.push(["patch", () => send(f, "PATCH", `/api/sections/${v.section.id}`, { revision: v.section.revision, ...patch })]);
-  if (v.area) list.push(["area", () => postArea(f, projectId, v.section.id, v.area!, keyOf(k, "area"))]);
+  if (v.area) list.push(["area", () => postArea(f, projectId, v.section.id, v.area!, keyOf(k, "area"), k)]);
   if (!list.length) return { ok: true, body: null };
   return steps(k, list);
 }
 
 // ---------- correct and retract ----------
 
-/** PG-COR, area: a new value for the area on file (the head's id is `supersedes`). The reason is required. */
+/** PG-COR, area: a new value for the area on file (the head's id is `supersedes`). A reason is asked for; without one the server warns and Acknowledge records that none was given. */
 export async function correctArea(f: Fetch, projectId: string, sectionId: string, a: AreaIn & { supersedes: string }, k: Ticket): Promise<Done> {
-  if (!clean(a.reason)) return refuse(t("Say why it changes."));
-  return steps(k, [["area", () => postArea(f, projectId, sectionId, a, keyOf(k, "area"))]]);
+  return steps(k, [["area", () => postArea(f, projectId, sectionId, a, keyOf(k, "area"), k)]]);
 }
 
 /** PG-RET, area: retract the area on file; the section's area reads unknown after. The reason is required. */
 export async function retractArea(f: Fetch, projectId: string, sectionId: string, v: { kind: "roof_area" | "plan_area"; method: string; source: string; includesWaste?: boolean; supersedes: string; reason: string }, k: Ticket): Promise<Done> {
-  if (!clean(v.reason)) return refuse(t("Say why it is retracted."));
-  return steps(k, [["area", () => send(f, "POST", `/api/projects/${projectId}/measurements`, { key: keyOf(k, "area"), kind: v.kind, sectionId, method: v.method, source: v.source, ...(v.includesWaste && v.method === "typed_report_total" ? { includesWaste: true } : {}), retract: true, supersedes: v.supersedes, reason: clean(v.reason) })]]);
+  return steps(k, [["area", () => send(f, "POST", `/api/projects/${projectId}/measurements`, withAck({ key: keyOf(k, "area"), kind: v.kind, sectionId, method: v.method, source: v.source, ...(v.includesWaste && v.method === "typed_report_total" ? { includesWaste: true } : {}), retract: true, supersedes: v.supersedes, ...(clean(v.reason) ? { reason: clean(v.reason) } : {}) }, k))]]);
 }
 
 /** PG-COR, pitch: a new pitch for the section (a PATCH with the reason, which the section's history keeps). The reason is required. */
@@ -250,7 +252,6 @@ export interface BatchBody {
 export async function saveEdges(f: Fetch, projectId: string, v: { structureId: string; source: string; items: BatchItem[]; reason?: string }, k: Ticket): Promise<Done> {
   if (!v.items.length) return refuse(t("Type at least one edge or count, or 0 where there is none."));
   const corrects = v.items.some((i) => i.supersedes);
-  if (corrects && !clean(v.reason)) return refuse(t("Say why it changes."));
-  const body: BatchBody = { key: keyOf(k, "edges"), structureId: v.structureId, ...(corrects ? { reason: clean(v.reason) } : {}), items: v.items.map((i) => ({ ...i, source: i.source ?? v.source })) };
-  return steps(k, [["edges", () => send(f, "POST", `/api/projects/${projectId}/measurements/batch`, body)]]);
+  const body: BatchBody = { key: keyOf(k, "edges"), structureId: v.structureId, ...(corrects && clean(v.reason) ? { reason: clean(v.reason) } : {}), items: v.items.map((i) => ({ ...i, source: i.source ?? v.source })) };
+  return steps(k, [["edges", () => send(f, "POST", `/api/projects/${projectId}/measurements/batch`, withAck(body as unknown as Record<string, unknown>, k))]]);
 }

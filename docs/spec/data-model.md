@@ -356,6 +356,15 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
 - `sample_purge()`: SECURITY DEFINER, executable by `rooftec_app` only, the one way sample records are deleted; it refuses (RT409 `sample_purge_refused`) when the set reaches or points at a real root record. `append_only()` and the immutability guards allow a DELETE only inside it.
 - Send guard: a `delivery`, `signed_link` or `review_request` for a sample project is refused (RT409 `sample_no_send`).
 
+### SAMPLE prices (sample 2c, migration 312, 2026-12-16)
+
+- `sample boolean not null default false` on `product` and `price_event`. A product is tagged at insert from `rooftec_sample.add` (310's `sample_tag()`) and fixed after (`sample_fixed()`); a price event takes its product's tag (`price_event_sample_tag()`), never the header's, and is append-only already.
+- `product_one_active_per_line` and `product_sku_active` keep their names and gain `sample` in the key: one active product per line (and per SKU) within the real book and within the sample book. A real company's book and the sample book never collide.
+- `sample_prices_guard()` (RT409 `sample_price_on_real_job`): an `estimate_version` whose `constants_version` starts `sample-` is refused on a project that is not a sample, and an `estimate_version_price_event` that pins a sample price row is refused on a version of a project that is not a sample.
+- The sample settings (server/sample-prices.ts, version `sample-2026-12-16`) live in code, not in a table: no custom-rate or setting-value row is written for a sample job. `sample_purge()` is not redefined here; migration 311 seeds it with every table that has a `sample` column, which then includes these two.
+
+### Sample buildings (sample 2b, migration 311, 2026-12-16)
+
 - Migration 311 (2026-12-16, sample 2b): `building_index.sample` (tagged at insert, fixed after; `source` allows `sample`). A property on a sample building, and a project on a sample property, are sample by inheritance. `sample_purge()` seeds every public table with a `sample` boolean column, read from the catalog, company-scoped where the table has `company_id`, otherwise installation-wide. The buildings importer never updates or gone-marks a sample row.
 
 ## Open items

@@ -117,7 +117,8 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
       expect((await review(second)).status).toBe(201);
       const cancelled = (await entry({ expectedHeadEntryId: second, status: "cancelled", rescheduleReason: "weather" })).body.entry.id as string;
       const gone = await review(cancelled);
-      expect([gone.status, gone.body.error]).toEqual([409, "schedule_cancelled"]);
+      // Gates 3: a warning with Acknowledge, never a stop; nothing is written until it is acknowledged
+      expect([gone.status, gone.body.error, gone.body.warnings[0].key]).toEqual([409, "acknowledge_required", "site_review.cancelled_entry"]);
       expect(await count("select count(*) as n from site_review where project_id = $1", [p])).toBe(1);
     });
   });
@@ -138,7 +139,7 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
       ];
       for (const [name, over] of cases) {
         const bare = await entry(over);
-        expect([bare.status, bare.body.field], `${name} without a reason: ${JSON.stringify(bare.body)}`).toEqual([400, "rescheduleReason"]);
+        expect([bare.status, bare.body.error, bare.body.warnings?.[0]?.key], `${name} without a reason: ${JSON.stringify(bare.body)}`).toEqual([409, "acknowledge_required", "schedule.reason_missing"]);
         const ok = await entry({ ...over, rescheduleReason: "weather" });
         expect(ok.status, `${name} with a reason: ${JSON.stringify(ok.body)}`).toBe(201);
       }
@@ -146,7 +147,7 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
       expect(gone.status, JSON.stringify(gone.body)).toBe(201);
       const back = { startsOn: "2027-06-03", endsOn: "2027-06-04", crewMemberId: crewId, status: "tentative" };
       const bare = await entry(back);
-      expect([bare.status, bare.body.field], JSON.stringify(bare.body)).toEqual([400, "rescheduleReason"]);
+      expect([bare.status, bare.body.error, bare.body.warnings?.[0]?.key], JSON.stringify(bare.body)).toEqual([409, "acknowledge_required", "schedule.reason_missing"]);
       expect((await entry({ ...back, rescheduleReason: "customer" })).status).toBe(201);
     });
   });
@@ -167,19 +168,20 @@ describe.skipIf(!hasDatabase)("A10: the permit record and the lien days", () => 
       await leave(left);
       await leave(gone);
       const refused = await entry({ crewMemberId: newcomer, rescheduleReason: "crew" });
-      expect([refused.status, refused.body.error]).toEqual([409, "crew_inactive"]);
+      expect([refused.status, refused.body.error, refused.body.message]).toEqual([409, "acknowledge_required", "Synthetic Left Newcomer is inactive."]);
       const cancelled = await entry({ crewMemberId: crewId, status: "cancelled", rescheduleReason: "customer" });
       expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(201);
     });
   });
 
   describe('"No permit needed"', () => {
-    it("is refused without a reason, with a blank one, and with a reason on a record that needs a permit", async () => {
+    it("warns without a reason (Gates 3), refuses a blank one as malformed, and refuses a reason on a record that needs a permit", async () => {
       const p = await project("Sioux Falls");
-      for (const body of [{ permitRequired: "no" }, { permitRequired: "no", noPermitReason: "   " }, { permitRequired: "no", noPermitReason: null }]) {
+      for (const body of [{ permitRequired: "no" }, { permitRequired: "no", noPermitReason: null }]) {
         const r = await permit(p, body);
-        expect(r.status, JSON.stringify(body)).toBe(400);
+        expect([r.status, r.body.error, r.body.warnings?.[0]?.key], JSON.stringify(body)).toEqual([409, "acknowledge_required", "permit.no_permit_reason_missing"]);
       }
+      expect((await permit(p, { permitRequired: "no", noPermitReason: "   " })).status).toBe(400);
       expect((await permit(p, { permitRequired: "yes", status: "applied", noPermitReason: "Synthetic: a reason with a permit" })).status).toBe(400);
       expect(await count("select count(*) as n from permit where project_id = $1", [p])).toBe(0);
     });

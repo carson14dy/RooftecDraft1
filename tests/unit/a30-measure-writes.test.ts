@@ -96,12 +96,28 @@ describe("the structure and section writes", () => {
   });
 });
 
-describe("corrections and retractions need a reason, checked before any request", () => {
+describe("corrections and retractions are asked for a reason; none is the server's warning, not a stop", () => {
   const area = { kind: "roof_area" as const, value: "1900", method: "sloped_area_on_roof" as const, source: "Measured on the roof", supersedes: "head1" };
-  it("will not correct an area without a reason", async () => {
-    const { f, calls } = fake();
-    expect(await W.correctArea(f, "job1", "sec1", { ...area, reason: "  " }, W.newTicket())).toMatchObject({ ok: false, code: "invalid" });
-    expect(calls).toHaveLength(0);
+  it("corrects an area without a reason as it is: no reason is sent (the server warns), and the fingerprints the person acknowledged go with it", async () => {
+    const { f, calls } = fake({ body: {} });
+    expect(await W.correctArea(f, "job1", "sec1", { ...area, reason: "  " }, W.newTicket())).toMatchObject({ ok: true });
+    expect(calls[0]!.body).toMatchObject({ supersedes: "head1" });
+    expect(calls[0]!.body).not.toHaveProperty("reason");
+    expect(calls[0]!.body).not.toHaveProperty("acknowledge");
+    const k = W.newTicket();
+    k.ack = ["fp1"];
+    await W.correctArea(f, "job1", "sec1", { ...area, reason: "" }, k);
+    expect(calls[1]!.body).toMatchObject({ supersedes: "head1", acknowledge: ["fp1"] });
+  });
+  it("hands the server's 409 acknowledge_required warnings to the page, and a second Save resends the same key", async () => {
+    const warning = { key: "measurement.correction_without_reason", text: "No reason.", values: {}, fingerprint: "fp1", acknowledged: null };
+    const { f, calls } = fake({ status: 409, body: { error: "acknowledge_required", message: "No reason.", warnings: [warning] } });
+    const k = W.newTicket();
+    const r = await W.correctArea(f, "job1", "sec1", { ...area, reason: "" }, k);
+    expect(r).toMatchObject({ ok: false, status: 409, code: "acknowledge_required", warnings: [warning] });
+    k.ack = ["fp1"];
+    await W.correctArea(f, "job1", "sec1", { ...area, reason: "" }, k);
+    expect(calls[1]!.body.key).toBe(calls[0]!.body.key);
   });
   it("corrects an area by superseding its head, with the reason and a key", async () => {
     const { f, calls } = fake({ body: {} });
@@ -111,11 +127,12 @@ describe("corrections and retractions need a reason, checked before any request"
   });
   it("retracts an area as a retraction of its head, never as a zero", async () => {
     const { f, calls } = fake({ body: {} });
-    expect(await W.retractArea(f, "job1", "sec1", { kind: "roof_area", method: "sloped_area_on_roof", source: "s", supersedes: "head1", reason: "" }, W.newTicket())).toMatchObject({ ok: false });
-    expect(calls).toHaveLength(0);
+    expect(await W.retractArea(f, "job1", "sec1", { kind: "roof_area", method: "sloped_area_on_roof", source: "s", supersedes: "head1", reason: "" }, W.newTicket())).toMatchObject({ ok: true });
+    expect(calls[0]!.body).toMatchObject({ retract: true, supersedes: "head1" });
+    expect(calls[0]!.body).not.toHaveProperty("reason");
     await W.retractArea(f, "job1", "sec1", { kind: "roof_area", method: "sloped_area_on_roof", source: "s", supersedes: "head1", reason: "Wrong roof" }, W.newTicket());
-    expect(calls[0]!.body).toMatchObject({ retract: true, supersedes: "head1", reason: "Wrong roof", kind: "roof_area" });
-    expect(calls[0]!.body).not.toHaveProperty("value");
+    expect(calls[1]!.body).toMatchObject({ retract: true, supersedes: "head1", reason: "Wrong roof", kind: "roof_area" });
+    expect(calls[1]!.body).not.toHaveProperty("value");
   });
   it("corrects and clears a pitch by PATCH with the revision and the reason", async () => {
     const { f, calls } = fake({ body: {} });
@@ -149,14 +166,14 @@ describe("edges and counts are saved together, with one shared reason when they 
     expect(calls[0]!.body.key).toMatch(KEY);
     for (const i of calls[0]!.body.items) for (const k of ["structureId", "reason", "key"]) expect(i).not.toHaveProperty(k);
   });
-  it("needs the shared reason when an item has a head to supersede, and sends nothing without it", async () => {
+  it("asks for the shared reason when an item has a head to supersede; without it none is sent and the server warns", async () => {
     const { f, calls } = fake({ body: {} });
     const items: W.BatchItem[] = [{ kind: "eave", method: "tape", edge: { feet: "40" }, supersedes: "e1" }, { kind: "rake", method: "tape", edge: { feet: "20" } }];
-    expect(await W.saveEdges(f, "job1", { structureId: "st1", source: "s", items }, W.newTicket())).toMatchObject({ ok: false });
-    expect(calls).toHaveLength(0);
+    expect(await W.saveEdges(f, "job1", { structureId: "st1", source: "s", items }, W.newTicket())).toMatchObject({ ok: true });
+    expect(calls[0]!.body).not.toHaveProperty("reason");
     await W.saveEdges(f, "job1", { structureId: "st1", source: "s", items, reason: "Re-taped" }, W.newTicket());
-    expect(calls[0]!.body.reason).toBe("Re-taped");
-    expect(calls[0]!.body.items[0].supersedes).toBe("e1");
+    expect(calls[1]!.body.reason).toBe("Re-taped");
+    expect(calls[1]!.body.items[0].supersedes).toBe("e1");
   });
   it("saves nothing when nothing was typed", async () => {
     const { f, calls } = fake();
@@ -274,9 +291,10 @@ describe("the section sheet", () => {
 });
 
 describe("the correct, retract and structure sheets", () => {
-  it("corrects an area typed in squares, as whole square feet superseding the head, with the reason the sheet requires", async () => {
+  it("corrects an area typed in squares, as whole square feet superseding the head, with the reason the sheet asks for (blank is the server's warning)", async () => {
     const F = { ...corFields(front()), field: "sq", val: "19.00" };
-    expect(planCorrect(F, body())).toMatchObject({ E: { why: "Say why it changes." } });
+    expect(planCorrect(F, body())).not.toHaveProperty("E");
+    expect(planCorrect({ ...F, field: "pitch", rise: "7" }, body())).toMatchObject({ E: { why: "Say why it changes." } });
     expect(planCorrect({ ...F, val: "18.40", why: "x" }, body())).toMatchObject({ E: { val: "That is the current value." } });
     const { f, calls } = fake({ body: {} });
     await run(planCorrect({ ...F, why: "Tape was short" }, body()), f);
@@ -289,8 +307,9 @@ describe("the correct, retract and structure sheets", () => {
     expect(calls[0]).toMatchObject({ method: "PATCH", body: { revision: 5, pitch: "7.00", pitchLabel: "measured", reason: "Gauge slipped" } });
     expect(planCorrect({ ...F, rise: "6" }, body())).toMatchObject({ E: { rise: "That is the current value." } });
   });
-  it("retracts an area or a pitch only with a reason", async () => {
-    expect(planRetract({ ...corFields(front()), field: "sq" }, body())).toMatchObject({ E: { why: "Say why it is retracted." } });
+  it("retracts an area with or without a reason (blank is the server's warning), a pitch only with one", async () => {
+    expect(planRetract({ ...corFields(front()), field: "pitch" }, body())).toMatchObject({ E: { why: "Say why it is retracted." } });
+    expect(planRetract({ ...corFields(front()), field: "sq" }, body())).not.toHaveProperty("E");
     const a = fake({ body: {} });
     await run(planRetract({ ...corFields(front()), field: "sq", why: "Wrong roof" }, body()), a.f);
     expect(a.calls[0]!.body).toMatchObject({ retract: true, supersedes: "area1", reason: "Wrong roof" });
@@ -382,7 +401,7 @@ describe("a section whose area is a footprint", () => {
     expect((same.pgSec as Record<string, unknown>).label).toBe("Save");
     const { f, calls } = fake({ body: {} });
     const plan = planSection({ ...F, sqft: "1600" }, footBody());
-    expect(plan).toMatchObject({ E: { why: expect.any(String) } });
+    expect(plan).not.toHaveProperty("E");
     await run(planSection({ ...F, sqft: "1600", why: "Re-walked" }, footBody()), f);
     expect(calls[0]!.body).toMatchObject({ kind: "plan_area", value: "1600", footprintEdge: "walls", supersedes: "plan1", reason: "Re-walked" });
   });

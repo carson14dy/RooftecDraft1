@@ -378,13 +378,14 @@ test("A35b: the Owner files a receipt photo, types receipt totals, credits and p
     expect(costs.map((c) => c.kind).sort()).toEqual(["supplier_credit", "supplier_invoice", "supplier_payment"]);
     expect(costs.find((c) => c.kind === "supplier_credit")!.invoiceId).toBe(costs.find((c) => c.kind === "supplier_invoice")!.id);
 
-    // Returns: a photo is required; then the returned event names the return_photo document.
+    // Returns: with no photo the page warns (Gates 3) and the Acknowledge is the way on; with a photo the returned event names the return_photo document.
     await page.goto(`/projects/${projectId}/materials?tab=returns`);
     await page.getByRole("button", { name: "Record a return…" }).click();
     const ret = page.getByRole("dialog").filter({ hasText: "Record a return" });
     await ret.locator("#pg-f-units").fill("2");
     await ret.getByRole("button", { name: "Record the return" }).click();
-    await expect(ret.getByText("A return needs a photo of the slip or the items.")).toBeVisible();
+    await expect(ret.getByText(/This return on Shingles has no document attached\./)).toBeVisible();
+    await expect(ret.getByRole("button", { name: "Acknowledge" })).toBeVisible();
     const chooser = page.waitForEvent("filechooser");
     await ret.locator("#pg-f-photo").click();
     await (await chooser).setFiles({ name: "slip.pdf", mimeType: "application/pdf", buffer: PDF });

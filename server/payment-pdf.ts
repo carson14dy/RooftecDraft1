@@ -21,7 +21,7 @@ export interface PrintedPaymentPaper {
 }
 
 /** The paper and its PDF: the lines, the printed text, the fingerprint and the wording that printed. */
-export function printPaymentPaper(doc: PaymentDocument, language: PaperLanguage = "en", facts: PaymentPaperFacts = {}): PrintedPaymentPaper {
+export function printPaymentPaper(doc: PaymentDocument, language: PaperLanguage = "en", facts: PaymentPaperFacts = {}, sampleNote?: string): PrintedPaymentPaper {
   const t = TITLES[doc.schema];
   if (t === undefined) throw new TypeError(`Not a payment document: ${String((doc as { schema?: unknown }).schema)}`);
   const paper = paymentPaper({ kind: t.kind, language, document: doc, facts, hash: sha256Hex });
@@ -31,7 +31,7 @@ export function printPaymentPaper(doc: PaymentDocument, language: PaperLanguage 
   const pdf = textPdf(
     title,
     paper.lines.map((l) => ({ ...l })),
-    { footer: (n, pages) => `${title} - ${page} ${n} ${of} ${pages}` },
+    { footer: (n, pages) => `${title} - ${page} ${n} ${of} ${pages}`, ...(sampleNote === undefined ? {} : { sampleNote }) },
   );
   return { paper, pdf };
 }

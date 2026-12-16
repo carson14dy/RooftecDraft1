@@ -330,6 +330,24 @@ describe("Sales on another rep's job (amountsWithheld)", () => {
   });
 });
 
+describe("a sample job's totals say SAMPLE prices (sample 2c); a real job's do not", () => {
+  const sampleHead = { ...head, sample: true } as JobHead;
+  const parts = (b: Record<string, unknown>) => JSON.stringify([(b.pgV as { totalText?: string; bigText?: string } | undefined)?.totalText, (b.pgV as { bigText?: string } | undefined)?.bigText, (b.kitAp as { totalLabel: string }).totalLabel]);
+  it("adds the words beside the page total, the big total and the approve sheet's total", () => {
+    const s = bag({ data: data({ head: sampleHead }), ui: ui({ sheet: "ap", ap: { until: "Dec 30, 2026", err: "", msg: "" } }) });
+    expect(JSON.stringify(s, (_k, v) => (typeof v === "function" ? undefined : v))).toContain("$7,550.00 (SAMPLE prices)");
+    expect((s.kitAp as { totalLabel: string }).totalLabel).toBe("Total (SAMPLE prices)");
+  });
+  it("adds nothing for a real job, or one whose head does not say sample", () => {
+    for (const h of [head, { ...head, sample: false } as JobHead]) {
+      const r = bag({ data: data({ head: h }), ui: ui({ sheet: "ap", ap: { until: "Dec 30, 2026", err: "", msg: "" } }) });
+      expect(JSON.stringify(r, (_k, v) => (typeof v === "function" ? undefined : v))).not.toContain("SAMPLE");
+      expect((r.kitAp as { totalLabel: string }).totalLabel).toBe("Total");
+      expect(parts(r)).not.toContain("SAMPLE");
+    }
+  });
+});
+
 describe("no design sample text reaches the bag", () => {
   it("holds no sample name, job number or design address in any role, state or sheet", () => {
     const states: Array<Partial<QuoteInput>> = [];

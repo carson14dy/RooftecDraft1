@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
+import { AcknowledgeWarnings } from "../../kit/AcknowledgeWarnings";
+import { acknowledgeRequired } from "../../lib/acknowledge";
 import { useViewer } from "../../lib/viewer";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
@@ -177,7 +179,7 @@ export function IndexPage() {
       );
     }
   };
-  const reasonGo = async () => {
+  const reasonGo = async (acknowledged: readonly string[] = []) => {
     const r = uiRef.current.reason;
     if (!r || busy.current) return;
     const id = idOf(r.job);
@@ -189,7 +191,7 @@ export function IndexPage() {
     busy.current = true;
     setUi((u) => ({ ...u, reason: u.reason && { ...u.reason, busy: true, err: "", msg: "" } }));
     try {
-      if (r.kind === "delete") await deleteJob(id, text, keyFor(`delete ${id}`));
+      if (r.kind === "delete") await deleteJob(id, text, keyFor(`delete ${id}`), acknowledged);
       else if (r.kind === "restore-deleted") await restoreDeleted(id, keyFor(`restore ${id}`));
       else await restoreRetired(id, text, revision.current!);
       keys.current.delete(`${r.kind === "delete" ? "delete" : "restore"} ${id}`);
@@ -197,11 +199,23 @@ export function IndexPage() {
       setUi((u) => ({ ...u, reason: null }));
       toast(r.kind === "delete" ? `${r.job} deleted. Restore it from Deleted.` : r.kind === "restore-deleted" ? `${r.job} restored to the Archive.` : `${r.job} restored. It is back in the open list.`);
     } catch (e) {
-      setUi((u) => ({ ...u, reason: u.reason && { ...u.reason, busy: false, msg: messageOf(e) } }));
+      // Deleting an open job retires it first: the server's warning is shown with Acknowledge, and the same request goes again (nothing was written).
+      const warned = r.kind === "delete" ? acknowledgeRequired(e) : null;
+      if (warned) setUi((u) => ({ ...u, reason: u.reason && { ...u.reason, busy: false, warnings: warned, acked: [...acknowledged] } }));
+      else setUi((u) => ({ ...u, reason: u.reason && { ...u.reason, busy: false, msg: messageOf(e) } }));
     } finally {
       busy.current = false;
     }
     await readAll();
+  };
+
+  /** Acknowledge one warning of the delete; the request goes again once every warning the server named is acknowledged. */
+  const acknowledgeDelete = (fingerprint: string) => {
+    const r = uiRef.current.reason;
+    if (!r?.warnings) return;
+    const acked = [...new Set([...(r.acked ?? []), fingerprint])];
+    setUi((u) => ({ ...u, reason: u.reason && { ...u.reason, acked } }));
+    if (r.warnings.every((w) => w.acknowledged || acked.includes(w.fingerprint))) void reasonGo(acked);
   };
 
   const openPurge = (job: string, e?: unknown) => {
@@ -225,7 +239,8 @@ export function IndexPage() {
       toast(`${d.id} deleted for good`);
     } catch (e) {
       // A refusal (409 purge_refused) names what the job holds; it stays on file and can still be restored.
-      if (e instanceof ApiError && e.status === 409 && e.code === "purge_refused") setUi((u) => ({ ...u, df: u.df && { ...u.df, busy: false, blocked: `${d.id} cannot be deleted for good. ${e.message} It can still be restored.` } }));
+      // The server's sentence ends with "can still be restored", so none is added here.
+      if (e instanceof ApiError && e.status === 409 && e.code === "purge_refused") setUi((u) => ({ ...u, df: u.df && { ...u.df, busy: false, blocked: `${d.id} cannot be deleted for good. ${e.message}` } }));
       else setUi((u) => ({ ...u, df: u.df && { ...u.df, busy: false, err: messageOf(e) } }));
     } finally {
       busy.current = false;
@@ -366,6 +381,18 @@ export function IndexPage() {
   useEffect(() => {
     if (mergeGone) m.close(true);
   }, [mergeGone, m]);
+  // The warning of a delete sits in the reason dialog, above its buttons (the generated block has no place for it).
+  const askWarnings = ui.reason?.warnings ?? null;
+  const [warnSpot, setWarnSpot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!askWarnings || !showKit) return setWarnSpot(null);
+    const acts = document.querySelector(".sh-acts");
+    if (!acts) return setWarnSpot(null);
+    const host = document.createElement("div");
+    acts.before(host);
+    setWarnSpot(host);
+    return () => host.remove();
+  }, [askWarnings, showKit]);
   return (
     <>
       {/* data-sh-words: the page reads in the person's language through the word files (app/shell/words.ts). */}
@@ -375,6 +402,7 @@ export function IndexPage() {
       </div>
       {/* The popups are drawn outside <main>, as the sample frame draws them (its `after`). The kit's block carries the reason dialog (K6). */}
       {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}{showKit ? Kit(values) : null}{showMerge ? Sheets(values) : null}</div>, document.body) : null}
+      {warnSpot && askWarnings ? createPortal(<AcknowledgeWarnings warnings={askWarnings.filter((w) => !ui.reason?.acked?.includes(w.fingerprint))} busy={!!ui.reason?.busy} onAcknowledge={acknowledgeDelete} />, warnSpot) : null}
     </>
   );
 }

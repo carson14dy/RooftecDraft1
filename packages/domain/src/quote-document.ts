@@ -57,6 +57,9 @@ export interface CustomerDocument {
 }
 
 /** The header facts the server supplies. No setting, cost or snapshot is among them. */
+/** What the heading of a sample job's quote says (sample 2c, Carson, 2026-12-16). */
+export const SAMPLE_PRICES_NOTE = "SAMPLE prices: not a real quote";
+
 export interface DocumentContext {
   readonly companyName: Entered<string>;
   /** "<address_line>[, <unit>], <city>, <state> <postal_code>"; null when no address is recorded. */
@@ -64,6 +67,8 @@ export interface DocumentContext {
   /** The primary project contact's name, when there is one. */
   readonly preparedFor: Entered<string> | null;
   readonly versionNumber: number;
+  /** A sample job (project.sample): the heading says its prices are SAMPLE prices. Absent for every real job, so a real document is unchanged. */
+  readonly samplePrices?: boolean;
   /** The version's id. */
   readonly reference: string;
   /** The approval day, "YYYY-MM-DD" in CLK-1, from SQL; null in a preview. */
@@ -189,7 +194,7 @@ export function customerDocument(customer: CustomerFacing, ctx: DocumentContext)
     schema: DOCUMENT_SCHEMA,
     heading: {
       company: nfc(customerLine("company", ctx.companyName).value),
-      title: "Roof replacement quote",
+      title: ctx.samplePrices === true ? `Roof replacement quote (${SAMPLE_PRICES_NOTE})` : "Roof replacement quote",
       version: ctx.versionNumber.toString(),
       reference: ctx.reference,
       dated: ctx.dated === null ? null : formatLongDay(ctx.dated),

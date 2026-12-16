@@ -26,6 +26,7 @@ import { HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
 import { noticePayment } from "./notifications";
 import { printPaymentPaper } from "./payment-pdf";
+import { SAMPLE_PRICES_NOTE, projectIsSample } from "./sample-prices";
 import { customerContext, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 import { requireAcknowledged, type Warning } from "./warnings";
@@ -421,7 +422,9 @@ async function insertDocument(c: pg.PoolClient, i: InsertDoc): Promise<string> {
   const json = paymentDocumentToCanonical(i.doc);
   const ctx = await paperContext(c, i.agreement, i.contract, i.payerContactId ?? null);
   const facts: PaymentPaperFacts = { ...ctx.facts, ...i.extraFacts, propertyAddress: printableOrNull(i.extraFacts?.propertyAddress) };
-  const printed = printWithoutInternalText((d, f) => printPaymentPaper(d, ctx.language, f), i.doc, facts, ctx.language === "es" ? "no definido" : "not set");
+  // A sample job's paper says its prices are SAMPLE prices (sample 2c); a real job's bytes are unchanged.
+  const sampleNote = (await projectIsSample(c, i.projectId)) ? SAMPLE_PRICES_NOTE : undefined;
+  const printed = printWithoutInternalText((d, f) => printPaymentPaper(d, ctx.language, f, sampleNote), i.doc, facts, ctx.language === "es" ? "no definido" : "not set");
   const { paper, pdf: bytes } = printed;
   const pdf = Buffer.from(bytes);
   const text = (v: bigint | null) => (v === null ? null : v.toString());

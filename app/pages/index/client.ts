@@ -1,6 +1,7 @@
 // The Index (A47): the one client of the engine's routes under /api/index (server/index-lists.ts, server/index-delete.ts). Plain async functions
 // over app/lib/api.ts (cookies, authorize() and View as apply); nothing is cached. A read that fails is "unavailable", never "none" (invariant 6).
 import { api, ApiError, newKey } from "../../lib/api";
+import { withAcknowledged } from "../../lib/acknowledge";
 import { withSample } from "../../lib/include-sample";
 
 export const TABS = ["jobs", "customers", "properties", "documents", "photos", "warranties", "archive", "deleted"] as const;
@@ -80,9 +81,13 @@ export async function loadRevision(projectId: string): Promise<number> {
 
 const job = (id: string) => `/api/index/jobs/${encodeURIComponent(id)}`;
 
-/** Deletes a retired job from the lists, with the note. One key stands for one attempt. */
-export function deleteJob(id: string, note: string, key: string) {
-  return api("POST", `${job(id)}/delete`, { idempotencyKey: key, note });
+/**
+ * Deletes a job from the lists, with the note. One key stands for one attempt. An open job is answered 409 acknowledge_required (deleting it retires it
+ * first); the page sends the same request again with the fingerprints the person acknowledged.
+ */
+export function deleteJob(id: string, note: string, key: string, acknowledged: readonly string[] = []) {
+  const body = { idempotencyKey: key, note };
+  return api("POST", `${job(id)}/delete`, acknowledged.length ? withAcknowledged(body, acknowledged) : body);
 }
 
 /** Brings a deleted job back to the Archive, inside the restore window or after it (Owner or Admin). */

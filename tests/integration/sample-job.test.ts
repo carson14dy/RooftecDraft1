@@ -96,7 +96,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
   let auditBefore: number;
   let sharedKey: string;
 
-  it("adds the job: tagged sample, number from 90001, measured, quoted and approved, the agreement held", async () => {
+  it("adds the job: tagged sample, number from 90001, measured, quoted and approved, the agreement ready to prepare", async () => {
     expect((await api(owner(), "POST", "/api/areas", MISSOULA)).status).toBe(201);
     // A real approved job, a real job in Missoula that holds the same studio file, and the Owner's default task list (the first task makes one).
     real = await approvedProject(w, true);
@@ -128,9 +128,9 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect(got.photos?.result, JSON.stringify(steps)).toBe("added 57");
     // The photos that show an inspection line or the sample finding are linked to it through the inspection route: 10 line links and 6 finding links.
     expect(got.photo_links, JSON.stringify(steps)).toMatchObject({ result: "added 16" });
-    // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown. Approving it needs a person's Acknowledge (2026-12-16),
-    // which a seeding command never presses for them: the version stays a draft, the step is held with the app's own reason, and no price is invented.
-    expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "acknowledge_required" });
+    // Sample 2c (Carson, 2026-12-16): a sample job prices from the SAMPLE settings (migration 312), so its direct-rate total is known and the quote is approved
+    // (heading "SAMPLE prices: not a real quote"). Its material lines stay unknown until the sample price book is made (ensureSamplePriceBook): no price is invented.
+    expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "added, approved" });
     // Montana's rule set is unknown, which no longer stops the agreement (legal 1): the page reads and the quote is ready to prepare.
     expect(got.agreement).toMatchObject({ result: "ready_to_prepare" });
     // The steps a Missoula job can reach, each through the real route; everything past the agreement is held with the agreement's own reason.
@@ -154,7 +154,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
 
     // A measured measurement exists, and the quote is approved.
     expect((await q("select count(*)::int as n from measurement where project_id = $1 and label = 'measured'", [p.id]))[0].n).toBeGreaterThan(0);
-    expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["draft"]);
+    expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["approved"]);
     const perStage = Object.fromEntries((await q("select stage, count(*)::int as n from photo where project_id = $1 and state = 'synced' group by stage", [p.id])).map((r) => [r.stage, r.n]));
     expect(perStage).toEqual({ before_work: 9, inspection: 15, decking_repairs: 5, underlayment_flashing: 5, finished_cleanup: 23 });
     // Each photo's capture time is the fixed first visit plus its captureDay (0, 1 or 2 days).
@@ -164,8 +164,8 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect(links.reduce((n, r) => n + r.n, 0)).toBe(16);
     expect(links.filter((r) => r.finding).reduce((n, r) => n + r.n, 0)).toBe(6);
     const quoted = (await q("select total_cents, total_unknown_reason from estimate_version where project_id = $1", [p.id]))[0];
-    expect(quoted.total_cents, JSON.stringify(quoted)).toBeNull();
-    expect(typeof quoted.total_unknown_reason).toBe("string");
+    expect(quoted.total_cents, JSON.stringify(quoted)).not.toBeNull();
+    expect(quoted.total_unknown_reason).toBeNull();
     console.log("SAMPLE QUOTE", JSON.stringify(quoted));
     // The job number sequence of the real jobs is untouched, and no real record is a sample.
     expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(8);
@@ -303,7 +303,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
       // The runtime of the world has no owner pool for the storm step: the command passes its own.
       const added = (await run("add")) as { status: string; projectId: string; steps: Array<{ step: string; result: string }> };
       expect(added.status).toBe("added");
-      expect(added.steps.find((s) => s.step === "quote")).toMatchObject({ result: "held", reason: "acknowledge_required" });
+      expect(added.steps.find((s) => s.step === "quote")).toMatchObject({ result: "added, approved" });
       expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(8);
       expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
       expect(((await run("add")) as { status: string }).status).toBe("already_added");
@@ -473,26 +473,23 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     expect(step(lots, 6, "measurements")).toMatchObject({ result: "added" });
     expect((await q("select count(*)::int as n from inspection_finding f join project p on p.id = f.project_id join property pr on pr.id = p.property_id where pr.address_line = '106 Sample Ct'"))[0].n).toBe(1);
     expect((await q("select count(*)::int as n from measurement m join project p on p.id = m.project_id join property pr on pr.id = p.property_id where pr.address_line = '106 Sample Ct' and m.label = 'measured'"))[0].n).toBeGreaterThan(0);
-    // Lots 8, 9, 10 and 12: measured from their own files and quoted at the recorded rates. A total the recorded rates leave unknown stays a draft (held, acknowledge_required: the app asks for an acknowledgement of the unknown total, which Add does not give).
-    const quoted: Record<number, string> = {};
+    // Lots 8, 9, 10 and 12: measured from their own files and quoted at the SAMPLE direct rates (sample 2c): the total is known, so the quote is approved.
     for (const lot of [8, 9, 10, 12]) {
       expect(step(lots, lot, "measurements"), `lot ${lot}`).toMatchObject({ result: "added" });
-      const quote = step(lots, lot, "quote")!;
-      quoted[lot] = JSON.stringify(quote);
-      if (quote.result === "held") expect(quote.reason, `lot ${lot}`).toBe("acknowledge_required");
-      else expect(quote.result, `lot ${lot}`).toBe("added, approved");
+      expect(step(lots, lot, "quote"), `lot ${lot}`).toEqual({ step: "quote", result: "added, approved" });
     }
-    console.log("SAMPLE COURT QUOTES", JSON.stringify(quoted));
-    // Legal 1: an approved quote reaches the real agreement route, which stops at the company's own legal details (required_fields: none are set in this company);
-    // a total left unknown has nothing to draft from. Either way the stage waits on an executed agreement, never on Montana's rules.
+    // Legal 1: an approved quote reaches the real agreement route, which stops at the company's own legal details (required_fields: none are set in this company).
+    // The stage waits on an executed agreement, never on Montana's rules.
     for (const [lot, name] of [[9, "signed"], [10, "in_production"], [12, "completed"]] as const) {
-      const approved = step(lots, lot, "quote")!.result === "added, approved";
-      expect(step(lots, lot, "agreement"), `lot ${lot}`).toEqual(approved ? { step: "agreement", result: "held", reason: "required_fields" } : { step: "agreement", result: "waiting_for_quote" });
+      expect(step(lots, lot, "agreement"), `lot ${lot}`).toEqual({ step: "agreement", result: "held", reason: "required_fields" });
       expect(step(lots, lot, name), `lot ${lot}`).toEqual({ step: name, result: "held", reason: "agreement_not_executed" });
     }
     const versions = await q("select pr.address_line, ev.state, ev.total_cents from estimate_version ev join project p on p.id = ev.project_id join property pr on pr.id = p.property_id where pr.address_line = any($1) order by pr.address_line", [["108 Sample Ct", "109 Sample Ct", "110 Sample Ct", "112 Sample Ct"]]);
     expect(versions).toHaveLength(4);
-    for (const v of versions) if (v.state === "draft") expect(v.total_cents, v.address_line).toBeNull();
+    for (const v of versions) {
+      expect(v.state, v.address_line).toBe("approved");
+      expect(Number(v.total_cents), v.address_line).toBeGreaterThan(0);
+    }
     // Each lot with a job has its front photo as before_work (the main job's own photos come from its house).
     for (const address of ["104 Sample Ct", "105 Sample Ct", "106 Sample Ct", "108 Sample Ct", "109 Sample Ct", "110 Sample Ct", "112 Sample Ct"]) {
       const photos = await q("select ph.stage, ph.state from photo ph join project p on p.id = ph.project_id join property pr on pr.id = p.property_id where pr.address_line = $1", [address]);

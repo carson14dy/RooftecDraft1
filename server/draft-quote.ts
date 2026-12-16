@@ -19,6 +19,7 @@ import {
 
 import { type Action, type Actor, can } from "./authorize";
 import { type Handler, idParam } from "./http";
+import { projectIsSample } from "./sample-prices";
 import { type SettingsFor } from "./settings";
 import { getProjectRef, loadRoof, maybeView, roofToDraftInput, sectionResultView } from "./measurements";
 import { conversionOf, loadProducts, priceEvents, statusView } from "./pricebook";
@@ -58,13 +59,17 @@ export interface PricingInputs {
   readonly products: Partial<Record<RecipeLineKey, { readonly revision: number; readonly events: readonly (PriceEvent & { readonly id: string })[] }>>;
 }
 
-/** One query for the roof, one for the active products and their price events (with their ids, T12). */
-export async function loadPricingInputs(c: pg.PoolClient, propertyId: string, nowMs: bigint): Promise<PricingInputs> {
+/**
+ * One query for the roof, one for the active products and their price events (with their ids, T12). The project is required (sample 2c): a
+ * sample job reads only the SAMPLE price rows, any other job only the real ones, so a sample price never reaches a real quote and a real
+ * price never reaches a sample one.
+ */
+export async function loadPricingInputs(c: pg.PoolClient, projectId: string, propertyId: string, nowMs: bigint): Promise<PricingInputs> {
   const stored = await loadRoof(c, propertyId);
   const roof = roofToDraftInput(stored);
   const products: DraftQuoteInput["products"] = {};
   const productPins: PricingInputs["products"] = {};
-  for (const p of await loadProducts(c, { activeOnly: true })) {
+  for (const p of await loadProducts(c, { activeOnly: true, sample: await projectIsSample(c, projectId) })) {
     const events = priceEvents(p.events);
     products[p.recipeLine] = { ...conversionOf(p), events };
     productPins[p.recipeLine] = { revision: p.revision, events };
@@ -78,8 +83,8 @@ export async function loadPricingInputs(c: pg.PoolClient, propertyId: string, no
 }
 
 /** One query for the roof, one for the active products and their price events. */
-export async function loadDraftInput(c: pg.PoolClient, propertyId: string, nowMs: bigint): Promise<DraftQuoteInput> {
-  return (await loadPricingInputs(c, propertyId, nowMs)).input;
+export async function loadDraftInput(c: pg.PoolClient, projectId: string, propertyId: string, nowMs: bigint): Promise<DraftQuoteInput> {
+  return (await loadPricingInputs(c, projectId, propertyId, nowMs)).input;
 }
 
 /** The keys that carry internal costs; absent without cost.read (the unit tests scan for them). */
@@ -215,8 +220,8 @@ export function registerDraftQuoteRoutes(api: express.Router, route: Route, opti
   // Always 200: missing data is unknown with a warning, never an error (Dec. 6). There is no acknowledge route.
   api.get("/projects/:id/draft-quote", route("estimate.read", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
-    const input = await loadDraftInput(c, project.property_id, BigInt(Date.now()));
-    const q = draftQuote(input, await settingsFor(c));
+    const input = await loadDraftInput(c, project.id, project.property_id, BigInt(Date.now()));
+    const q = draftQuote(input, await settingsFor(c, project.id));
     return {
       body: {
         project: { id: project.id, propertyId: project.property_id, addressLine: project.address_line, unit: project.unit, city: project.city },

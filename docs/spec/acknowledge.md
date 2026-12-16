@@ -58,3 +58,20 @@ The agreement read (`GET /projects/:id/agreement`) returns `warnings` for those 
 ## Trigger twins (gates 3, migration 360)
 
 Some converted rules are also enforced by a database trigger. `warning_acknowledged(subject_table, subject_id, key)` (migration 360) is true when a `warning_ack` row of this company exists for that subject and key. The route records the press with `requireAcknowledged` before its write, in the same transaction, so a trigger that repeats the rule lets the write through when this returns true. The trigger reads only the key and the subject, not the fingerprint: the route asks again when the facts change. Carson, 2026-12-16: "Nothing for the owner should be blocked".
+
+## Sending and the price book converted (gates 2, migration 355)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"; "I want that for the entire rooftec app as well. Nothing for the owner should be blocked"; "Keep the exceptions". Each rule below warns with Acknowledge for the Owner and no longer refuses.
+
+| Key | Subject | Where it is asked | Values |
+|---|---|---|---|
+| `delivery.superseded_version` | the version | queueing a quote, agreement, reminder, notice, change order, certificate or warranty; the pre-send check does not suppress it as superseded once acknowledged | `versionNumber` |
+| `delivery.another_version_accepted` | the version | queueing, reviewing a draft, handing off and sending in person (the database repeats the rule and reads the press) | `versionNumber` |
+| `delivery.money_document_not_executed` | the agreement | queueing an invoice, receipt, payment reminder or credit memo; the pre-send check then does not suppress it for the agreement's state | `agreementState` |
+| `delivery.change_order_not_executed` | the agreement | queueing a change order | `agreementState` |
+| `delivery.reminder_not_reviewed` | the delivery | handing off a reminder that is still a draft: the Owner reviews and hands off in one step | `purpose` |
+| `pricebook.replace_active_product` | the product replaced (no job) | adding a product, or bringing a retired one back, on a recipe line that has an active product: it is deactivated (its prices stay on file) and the new one takes its place | `recipeLine`, `replacedName`, `replacedSku` |
+
+A version that goes out beside a newer or an accepted one stays approved: sending is never acceptance, and it is not issued over them. The same facts are asked once: one press on the version serves the queue, the review and the handoff.
+
+Kept as they are, with the reason: a draft version is not sent (`version_closed`: its document is made at approval, so the answer says "approve this version first"); a certificate or warranty on an agreement that is not executed, and the legal sending stops of legal 1; `message_too_long`, `unsendable_text`, `no_document`, `unsafe_recipient`, `no_link_expiry`, `contract_version_moved`, `document_moved`, not a change version, state and outcome checks, role checks, a duplicate SKU, no price to restore and a fingerprint that does not match.

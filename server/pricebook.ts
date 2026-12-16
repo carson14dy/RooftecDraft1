@@ -428,7 +428,12 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
       if (raced) return asProduct(raced, 200);
       throw error;
     }
-    if (replaced) await replaceActive(c, replaced, recipeLine, req.body);
+    if (replaced) {
+      // A concurrent request with this key may have made the product (it is the active one on the line): that is the same request, not a replacement.
+      const raced = await again();
+      if (raced) return asProduct(raced, 200);
+      await replaceActive(c, replaced, recipeLine, req.body);
+    }
     const { rows } = await c.query<{ id: string }>(
       `insert into product (company_id, recipe_line, name, sku, package_unit, coverage, coverage_source, idempotency_key)
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7) on conflict do nothing returning id`,

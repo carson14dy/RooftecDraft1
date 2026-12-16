@@ -135,9 +135,11 @@ describe.skipIf(!hasDatabase)("T14: money deliveries and the payment reminder", 
     const h = await handoff(id);
     expect(h.body.status, JSON.stringify(h.body)).toBe("suppressed");
     expect(h.body.reason).toBe("agreement_cancelled");
+    // Gates 2: a money document on an agreement that is not executed warns; it is no longer refused (see gates2-sending.test.ts for the acknowledged path).
     const late = await queueMoney(ea, "payment_reminder", prog.body.document.id);
     expect(late.status).toBe(409);
-    expect(late.body.error).toBe("agreement_closed");
+    expect(late.body.error).toBe("acknowledge_required");
+    expect(late.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.money_document_not_executed"]);
   });
 
   it("6. a payer contact can be the recipient", async () => {

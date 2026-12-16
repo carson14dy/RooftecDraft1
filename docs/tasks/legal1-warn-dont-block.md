@@ -36,8 +36,8 @@
 | Oral notice recorded once; simulated signature | `server/agreements.ts:1285`, `:1470` | Kept: record integrity, not a legal stop |
 | Cancelled agreement blocks orders | `server/agreements.ts:1727`; db 013 | Kept: the customer cancelled |
 | Consent stops on sends (CG5, text and email consent, e-records) | `server/deliveries.ts`; db 014, 058; `server/review-request.ts:85` | Kept: nothing sends that did not before |
-| Peddler licence on a door-knock outcome (W6) | `server/canvass/routes.ts`; db `canvass_event_guard` (024, 152, 251) | **Acknowledge** `legal.canvass.peddler_licence` (part 3, migration 343): the outcome is recorded after the press; the building read lists the press; the phone holds the result until it is acknowledged (open) |
-| Do-not-knock reason, permanent do-not-knock | `server/canvass/routes.ts:314-341`; `packages/domain/src/canvass.ts:84` | Open for Carson (recommended: keep; the homeowner's own request) |
+| Peddler licence on a door-knock outcome (W6) | `server/canvass/routes.ts`; db `canvass_event_guard` (024, 152, 251, 364; redefined in 370) | **Acknowledge** `legal.canvass.peddler_licence` (part 3, migration 370): the outcome is recorded after the press; the building read lists the press; the phone holds the result until it is acknowledged (open) |
+| Permanent do-not-knock | `packages/domain/src/canvass.ts:84`; db `canvass_event_guard` | Kept; open for Carson (recommended: keep; the homeowner's own request). A Do not knock with no reason warns (gates 3, 364) |
 | Lien days accepted once (120 days) | `server/api.ts:297-301` | Kept (part 3): accepting the statute's reading once; it stops no work, and another value would not come from constants.md |
 | S49 on payment and closeout documents | `server/payment-documents.ts`, `server/payment-inbound.ts`, `server/closeout-documents.ts` | Gates 2 lane |
 

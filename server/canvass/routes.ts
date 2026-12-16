@@ -343,25 +343,42 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     // A42a-1: the reason joins the fingerprint only when given, so a retry of an event sent before migration 152 (no reason) still replays.
     const requestSha256 = sha256Hex(canonicalJson({ buildingId, kind, status, ...(dnkReason === null ? {} : { dnkReason }), note, assignedTo, ...(observed.sent === null ? {} : { observedAt: observed.sent }) }));
     if (await priorEvent(c, key, requestSha256)) return { status: 200, body: { replayed: true, canvass: await buildingCanvass(c, buildingId) } };
-    if (dnkReasonMissing) {
-      throw new HttpError(400, "dnk_reason_required", `dnkReason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`);
-    }
     const exists = await c.query(`select 1 from building_index b where id = $1 and gone_at is null and ${sampleVisible("b")}`, [buildingId]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    if (dnkReasonMissing) {
+      // Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): a Do not knock with no reason warns and goes through once acknowledged.
+      // dnk_reason stays null (its CHECK is unchanged); the guard (migration 364) lets the null through for this acknowledged warning.
+      await requireAcknowledged(
+        c,
+        { table: "building_index", id: buildingId, projectId: null },
+        [{ key: "canvass.dnk_without_reason", text: `Do not knock is recorded with a reason (${DNK_REASONS.map((r) => r.words).join(" or ")}) and none was given. The reason will show as not recorded.`, values: {} }],
+        b,
+      );
+    }
     if (status !== null) {
       // The domain's words first; the database's guard (migration 024) holds the same rules under a lock.
       const cur = await c.query<{ status: CanvassStatus }>(
         "select status from canvass_event where building_id = $1 and kind = 'status' order by seq desc limit 1",
         [buildingId],
       );
-      const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile, dnkReason);
+      const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile, dnkReason ?? (dnkReasonMissing ? DNK_REASONS[0]!.key : null)); // a missing reason was warned about above
       if (!check.ok && check.code !== "peddler_licence_required") throw new HttpError(409, check.code, check.message);
       // Carson, 2026-12-16 (legal 1, part 3): no peddler licence on file warns and the door-knock outcome is recorded on Acknowledge. Do not knock
-      // (permanent, and its reason) is the homeowner's own request and stays refused. The press is the knocker's own: the canvasser is in the
-      // values, so another canvasser without a licence is asked again, and the database guard (343) matches the acknowledgement's author.
+      // (permanent) is the homeowner's own request and stays refused. The press is the knocker's own: the canvasser is in the values, so another
+      // canvasser without a licence is asked again, and the database guard (migration 370) matches the acknowledgement's author.
       if (!check.ok) {
         await requireAcknowledged(c, { table: "building_index", id: buildingId, projectId: null },
           [{ key: "legal.canvass.peddler_licence", text: check.message, values: { licenceOnFile: false, status, canvasser: a.userId } }], b);
+      }
+      // Gates 3: "Not visited" over a recorded door warns and goes through once acknowledged (the subject is the building; the facts are the two statuses).
+      const from = cur.rows[0]?.status ?? null;
+      if (status === "not_visited" && from !== null && from !== "not_visited") {
+        await requireAcknowledged(
+          c,
+          { table: "building_index", id: buildingId, projectId: null },
+          [{ key: "canvass.not_visited_after_recorded", text: "Not visited is for a door that has no result yet: this door already has a recorded result, and this replaces it as the door's latest status.", values: { from, to: "not_visited" } }],
+          b,
+        );
       }
     }
     await c.query(
@@ -448,13 +465,30 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     );
     const t = cur.rows[0];
     if (!t) throw new HttpError(404, "not_found", "Not found.");
-    if (t.retired_at) throw new HttpError(409, "territory_retired", "A retired territory stays as it was.");
+    // Gates 3: editing a retired territory warns and goes through once acknowledged (the guard, migration 364, reads the same press).
+    if (t.retired_at) {
+      await requireAcknowledged(
+        c,
+        { table: "territory", id, projectId: null },
+        [{ key: "canvass.edit_retired_territory", text: "This territory is retired, and a retired territory is meant to stay as it was. This change edits it anyway.", values: { revision: t.revision } }],
+        b,
+      );
+    }
     if (t.revision !== b.revision) throw new HttpError(409, "stale_revision", `This territory changed since you read it; it is now at revision ${t.revision}.`);
     const name = b.name === undefined ? t.name : typeof b.name === "string" && b.name.trim() && b.name.trim().length <= 80 ? printable(b.name.trim(), "name") : null;
     if (name === null) throw new HttpError(400, "invalid", "name is 1 to 80 characters.");
     const assignedTo = b.assignedTo === undefined ? t.assigned_to : membershipField(b.assignedTo, "assignedTo");
-    const retire = b.retired === true;
-    await c.query("update territory set name = $2, assigned_to = $3, retired_at = case when $4 then now() else null end where id = $1", [id, name, assignedTo, retire]);
+    // Left out, `retired` keeps the territory as it is; a retired one that stays retired keeps its first retired time (review, 2026-12-16).
+    const retire = b.retired === undefined ? t.retired_at !== null : b.retired === true;
+    try {
+      await c.query(
+        "update territory set name = $2, assigned_to = $3, retired_at = case when $4 then coalesce(retired_at, now()) else null end where id = $1",
+        [id, name, assignedTo, retire],
+      );
+    } catch (e) {
+      if ((e as { code?: string }).code === "23505") throw new HttpError(409, "duplicate_name", "Another active territory has this name. Rename one of them first.");
+      throw e;
+    }
     return { body: { id, retired: retire } };
   }));
 

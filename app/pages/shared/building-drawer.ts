@@ -116,6 +116,8 @@ export interface DrawerIn {
   note: string;
   noteErr: string;
   busy: boolean;
+  /** Gates 3: the server's warning sentence for Not visited over a recorded door, once the first tap was answered with it; the second tap is the Acknowledge. */
+  nvWarn?: string | null;
   act: DrawerActions;
 }
 
@@ -172,14 +174,15 @@ export function drawerBag(i: DrawerIn): Bag {
   const why: Array<{ t: string }> = [];
   if (body && canRecord && !locked) {
     if (!onFile) why.push({ t: "A door result needs your peddler license on file." });
-    if (current !== "not_visited") why.push({ t: "Not visited cannot be chosen once a door is recorded." });
+    if (i.nvWarn) why.push({ t: `${i.nvWarn} Tap Not visited again to Acknowledge.` });
   }
   const tiles = body && canRecord && !locked
     ? CANVASS_ORDER.map((id) => {
         const b = body.statuses.find((s) => s.id === id);
         const index = CANVASS_ORDER.indexOf(id);
         const dnk = b?.locksBuilding === true;
-        const off = i.busy || b === undefined || (current === id ? false : id === "not_visited" ? true : false);
+        // Legal 1 part 3 (a licence-less result warns) and gates 3 ("Not visited" over a result warns): no tile is off for a rule; the server asks to acknowledge.
+        const off = i.busy || b === undefined;
         return {
           id: dnk ? "kit-dnk-b" : `kit-tile-${index}`, label: b?.words ?? id, dot: `kit-dot kit-s${index}`, pressed: current === id ? "true" : "false", popup: dnk ? "dialog" : "false", off,
           go: () => { if (current === id || off) return; if (dnk) i.act.openDnk(); else i.act.record(id); },
@@ -262,6 +265,11 @@ export interface DnkIn {
   /** One POST with the reason; the page reopens P-101 itself afterwards (the design's kitDnkFrom), whether or not it saved. */
   save(reason: DnkReason): void;
   fail(message: string): void;
+  /**
+   * Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): with this set, pressing the button with no reason chosen warns first
+   * (`warn`), and pressing it again (`warned`) saves with no reason. Without it the sheet asks for a reason as before.
+   */
+  noReason?: { warned: boolean; text: string; arm(): void; save(): void };
 }
 
 /** P-100: the sheet that replaces the drawer while the reason is asked for. A new Do not knock needs a reason (W20). */
@@ -276,7 +284,12 @@ export function dnkBag(i: DnkIn): Bag {
     },
     kitDkGo: () => {
       if (off) return;
-      if (!i.chosen) { i.fail("Pick why: Sign posted or Asked not to return."); return; }
+      if (!i.chosen) {
+        if (i.noReason?.warned) { i.noReason.save(); return; }
+        if (i.noReason) { i.noReason.arm(); i.fail(i.noReason.text); return; }
+        i.fail("Pick why: Sign posted or Asked not to return.");
+        return;
+      }
       i.save(i.chosen);
     },
     kitErr: { dnkWhy: i.err },

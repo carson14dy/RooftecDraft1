@@ -73,11 +73,15 @@ export function CanvassPage() {
   const patch = useCallback((p: Partial<CanvassState> | ((s: CanvassState) => Partial<CanvassState>)) => setSt((s) => ({ ...s, ...(typeof p === "function" ? p(s) : p) })), []);
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
   const [credits, setCredits] = useState<CreditLine[]>([]);
+  // Gates 3: Not visited over a recorded door is answered with a warning; the second tap on it sends the acknowledgement.
+  const [nvWarn, setNvWarn] = useState<{ id: string; text: string; fingerprints: string[] } | null>(null);
   const [note, setNote] = useState("");
   const [noteErr, setNoteErr] = useState("");
   const [dnk, setDnk] = useState<{ chosen: DnkReason | null; err: string }>({ chosen: null, err: "" });
   // legal1 (docs/spec/acknowledge.md): a door result with no peddler license on file is answered 409 acknowledge_required. The warning is shown with Acknowledge and the same result is sent again; nothing was written meanwhile.
   const [ask, setAsk] = useState<{ id: string; status: CanvassStatus; reason?: DnkReason; warnings: WarningView[] } | null>(null);
+  // Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): Do not knock with no reason is answered with a warning; the second press sends the acknowledgement.
+  const [dnkWarn, setDnkWarn] = useState<{ id: string; fingerprints: string[] } | null>(null);
   // A press while a write is out does nothing: the ref answers at once, before the state has drawn.
   const out = useRef(false);
   // The building whose sheet is open now, read by a write that finishes later (the person may have closed the sheet meanwhile).
@@ -243,9 +247,22 @@ export function CanvassPage() {
   const values = canvassValues(viewer, data, state, actions, office);
   const drawerValues: Bag | null = buildingId === null ? null : drawerBag({
     buildingId, role: viewer.role, timeZone, canvass: data.building, drawer, row: rowOf(buildingId), note, noteErr, busy: st.busy,
+    nvWarn: nvWarn?.id === buildingId ? nvWarn.text : null,
     act: {
-      record: (status) => { void actions.recordResult(buildingId, status); },
-      openDnk: () => { setDnk({ chosen: null, err: "" }); m.open("P-100", typeof document !== "undefined" ? document.activeElement : null); },
+      record: (status) => {
+        const acknowledge = status === "not_visited" && nvWarn?.id === buildingId ? nvWarn.fingerprints : [];
+        void run(async () => {
+          try {
+            await writes.recordResult(buildingId, status, undefined, acknowledge);
+            setNvWarn(null);
+          } catch (e) {
+            const list = acknowledgeRequired(e);
+            if (list && status === "not_visited") setNvWarn({ id: buildingId, text: String((e as Error).message), fingerprints: list.filter((x) => !x.acknowledged).map((x) => x.fingerprint) });
+            throw e;
+          }
+        }, S("Door result saved."));
+      },
+      openDnk: () => { setDnk({ chosen: null, err: "" }); setDnkWarn(null); m.open("P-100", typeof document !== "undefined" ? document.activeElement : null); },
       setNote: (t) => { setNote(t); setNoteErr(""); },
       saveNote: (t) => { void actions.addNote(buildingId, t); },
       noteError: setNoteErr,
@@ -277,8 +294,32 @@ export function CanvassPage() {
         ...dnkBag({
           buildingId, role: viewer.role, already: body?.status === "do_not_knock", reasons: body?.dnkReasons ?? [], chosen: dnk.chosen, err: dnk.err, busy: st.busy,
           label: String((drawerValues.kitBd as Bag).label ?? ""),
-          pick: (reason) => setDnk({ chosen: reason, err: "" }),
+          pick: (reason) => { setDnkWarn(null); setDnk({ chosen: reason, err: "" }); },
           fail: (message) => setDnk((d) => ({ ...d, err: message })),
+          noReason: {
+            warned: dnkWarn?.id === buildingId,
+            text: "",
+            // First press: the server's answer is the warning (409 acknowledge_required, nothing written); it is shown, and the next press resends with its fingerprints.
+            arm: () => {
+              let warned = false;
+              void run(async () => {
+                try {
+                  await writes.recordResult(buildingId, "do_not_knock");
+                  toast(S("Door result saved."));
+                } catch (e) {
+                  const list = acknowledgeRequired(e);
+                  if (!list) throw e;
+                  warned = true;
+                  setDnkWarn({ id: buildingId, fingerprints: list.filter((x) => !x.acknowledged).map((x) => x.fingerprint) });
+                  setDnk((d) => ({ ...d, err: `${(e as Error).message} Press Mark do not knock again to Acknowledge.` }));
+                }
+              }, undefined, (text) => toast(text)).then(() => { if (!warned) backToDrawerFor(buildingId); });
+            },
+            save: () => {
+              const fingerprints = dnkWarn?.id === buildingId ? dnkWarn.fingerprints : [];
+              void run(() => writes.recordResult(buildingId, "do_not_knock", undefined, fingerprints), S("Door result saved."), (text) => toast(text)).then((ok) => { if (ok) backToDrawerFor(buildingId); });
+            },
+          },
           save: (reason) => { void run(() => writes.recordResult(buildingId, "do_not_knock", reason), S("Door result saved."), (text) => toast(text)).then(() => backToDrawerFor(buildingId)); },
         }),
         shCloseBtn: backToDrawer, shScrim: backToDrawer,

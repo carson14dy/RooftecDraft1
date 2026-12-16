@@ -257,7 +257,8 @@ test("Sales: no licence means no tile; with one, Come back is recorded and Do no
     const sheet = page.locator('[data-sh-pop="P-100"]');
     await expect(sheet).toContainText("Do not knock is permanent for this building.");
     await sheet.getByRole("button", { name: "Mark do not knock", exact: true }).click();
-    await expect(sheet).toContainText("Pick why: Sign posted or Asked not to return.");
+    // Gates 3: with no reason the server answers with a warning (nothing written); the sheet shows it and a reason can still be picked.
+    await expect(sheet).toContainText("Do not knock is recorded with a reason (Sign posted or Asked not to return) and none was given. The reason will show as not recorded. Press Mark do not knock again to Acknowledge.");
     await sheet.getByRole("button", { name: "Sign posted", exact: true }).click();
     await sheet.getByRole("button", { name: "Mark do not knock", exact: true }).click();
     // The drawer comes back, locked, with its reason; no tile is left.

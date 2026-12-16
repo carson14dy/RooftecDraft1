@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router";
 
 import { ExportParts } from "../../components/ExportParts";
+import { acknowledgeRequired, withAcknowledged, type WarningView } from "../../lib/acknowledge";
 import { api, ApiError, newKey } from "../../lib/api";
+import { AcknowledgeWarnings } from "../../kit/AcknowledgeWarnings";
 import { exportPartAction, type ExportPlan } from "../../lib/export-parts";
 import { useViewer } from "../../lib/viewer";
 import { NOTICE_LABELS } from "../../shell/notice-labels";
@@ -356,17 +358,26 @@ export function SettingsPage() {
     await refresh();
     toast(ls.key === null ? "The lead source is added." : "The lead source is renamed.");
   };
+  /** A retire the server asked to acknowledge (Other): its warnings show under the lists until the person presses Acknowledge. */
+  const [leadWarn, setLeadWarn] = useState<{ key: string; revision: number; warnings: WarningView[] } | null>(null);
+  const sendLeadSourceRetired = (key: string, retired: boolean, revision: number, fingerprints: readonly string[] = []) => {
+    api("PATCH", `/api/lead-sources/${encodeURIComponent(key)}`, withAcknowledged({ retired, revision }, fingerprints)).then(async () => {
+      setLeadWarn(null);
+      await refresh();
+      toast(retired ? "The lead source is retired. Records that use it keep it." : "The lead source is back in use.");
+    }, async (x) => {
+      const warnings = acknowledgeRequired(x);
+      if (warnings) return setLeadWarn({ key, revision, warnings });
+      setLeadWarn(null);
+      toast(message(x));
+      await refresh();
+    });
+  };
   const setLeadSourceRetired = (key: string, retired: boolean) => {
     if (!online) return toast(OFFLINE_SAVE);
     const s = data.leadSourceList?.find((x) => x.key === key);
     if (!s) return;
-    api("PATCH", `/api/lead-sources/${encodeURIComponent(key)}`, { retired, revision: s.revision }).then(async () => {
-      await refresh();
-      toast(retired ? "The lead source is retired. Records that use it keep it." : "The lead source is back in use.");
-    }, async (x) => {
-      toast(message(x));
-      await refresh();
-    });
+    sendLeadSourceRetired(key, retired, s.revision);
   };
   const wordBack = (key: string) => {
     if (!online) return toast(OFFLINE_SAVE);
@@ -644,6 +655,11 @@ export function SettingsPage() {
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+      {leadWarn ? (
+        <section data-testid="settings-lead-source-warning" aria-label="Lead source warning">
+          <AcknowledgeWarnings warnings={leadWarn.warnings} busy={!online} onAcknowledge={(fp) => sendLeadSourceRetired(leadWarn.key, true, leadWarn.revision, [fp])} />
         </section>
       ) : null}
       {owner && values.pgIs?.areas ? <><AreasPane online={online} toast={toast} /><AreaSourcesPane online={online} /></> : null}

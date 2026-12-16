@@ -218,9 +218,10 @@ describe.skipIf(!hasDatabase)("legal 1 part 3: signature before delivery and the
       expect(dnk.status, JSON.stringify(dnk.body)).toBe(201);
       const after = await knock(b, "interested");
       expect([after.status, after.body.error]).toEqual([409, "do_not_knock_permanent"]);
-      // Do not knock with no reason is still refused.
+      // Do not knock with no reason warns (gates 3, canvass.dnk_without_reason); it is not a legal-licence warning.
       const c = await building(43.83, -96.83);
-      expect((await knock(c, "do_not_knock")).body.error).toBe("dnk_reason_required");
+      const noReason = await knock(c, "do_not_knock");
+      expect([noReason.body.error, noReason.body.warnings?.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["canvass.dnk_without_reason"]]);
     });
   });
 });

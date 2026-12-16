@@ -111,7 +111,8 @@ export async function fetchCanvassDots(box: { west: number; south: number; east:
 /** POST /api/canvass/buildings/:id/events: a door result, with the reason for Do not knock only. A new key for each intent (invariant 4). */
 export async function postResult(buildingId: string, status: CanvassStatus, dnkReason?: DnkReason, acknowledge?: readonly string[]): Promise<void> {
   await api("POST", `/api/canvass/buildings/${encodeURIComponent(buildingId)}/events`, {
-    idempotencyKey: newKey(), kind: "status", status, ...(status === "do_not_knock" && dnkReason ? { dnkReason } : {}), ...(acknowledge?.length ? { acknowledge: [...acknowledge] } : {}),
+    idempotencyKey: newKey(), kind: "status", status, ...(status === "do_not_knock" && dnkReason ? { dnkReason } : {}),
+    ...(acknowledge?.length ? { acknowledge: [...acknowledge] } : {}), // Gates 3: the fingerprints of the warnings the person acknowledged
   });
 }
 export async function postNote(buildingId: string, note: string): Promise<void> {

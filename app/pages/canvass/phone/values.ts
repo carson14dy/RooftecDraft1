@@ -49,6 +49,12 @@ export interface PhoneDoor {
   queuedReason: DnkReason | null;
 }
 
+/** Gates 3: Not visited over a recorded door is allowed after this warning; the second tap is the Acknowledge. */
+export const NOT_VISITED_WARNING = "Not visited is for a door with no result yet. This door already has one, and this replaces it. Tap Not visited again to Acknowledge.";
+
+/** Gates 3: Do not knock with no reason chosen is allowed after this warning; pressing the button again is the Acknowledge. */
+export const DNK_NO_REASON_WARNING = "Do not knock is recorded with a reason (Sign posted, or Asked not to return) and none was chosen. It will show as reason not recorded. Press Mark do not knock again to Acknowledge.";
+
 export interface PhoneActions {
   toggleBan(): void;
   tryAgain(): void;
@@ -92,6 +98,8 @@ export interface PhoneInput {
   /** Buildings that took an Inspection booked in this session and have not been handed on. */
   leadOffer: ReadonlySet<string>;
   askId: string | null;
+  /** The door whose Not visited warning is showing (Gates 3): a second tap on Not visited is the Acknowledge. */
+  nvAsk?: string | null;
   now: Date | null;
   act: PhoneActions;
 }
@@ -300,14 +308,14 @@ export function phoneValues(i: PhoneInput): Bag {
   if (!i.storeOpen) why.push({ t: S("This phone could not open its storage. A door result cannot be saved here.") });
   if (write && cur && !locked && lic.onFile === false) why.push({ t: S("No peddler license is on file. A result you tap is still saved, and the server checks your license when it arrives. A result it refuses is held and not counted.") });
   if (write && cur && !locked && offline && i.storeOpen) why.push({ t: S("No signal. A result you tap is saved on this phone and sent when you are back online.") });
-  if (write && cur && !locked && status !== null && status !== "not_visited") why.push({ t: S("Not visited cannot be chosen once a door is recorded.") });
+  if (write && cur && !locked && i.nvAsk === cur.id && status !== null && status !== "not_visited") why.push({ t: S(NOT_VISITED_WARNING) });
   if (write && cur && status === "inspection_booked" && offline && i.leadOffer.has(cur.id)) why.push({ t: S("Start a lead for this door once you are back online.") });
   if (othersWaiting > 0) why.push({ t: S("Results saved by another person on this phone wait for them to sign in.") });
   if (i.needsSignIn || i.read === "signin") why.push({ t: S("Sign in again to send the results saved on this phone.") });
 
   const tiles = CANVASS_RESULTS.map((r, n) => {
     const isDnk = r.key === "do_not_knock";
-    const off = !canSave || (r.key === "not_visited" ? status !== null && status !== "not_visited" : false) || (status === r.key);
+    const off = !canSave || (status === r.key);
     return {
       id: isDnk ? "kit-dnk-b" : `pg-tile-${n}`, label: S(r.words), dot: `kit-dot kit-s${n}`, pressed: status === r.key ? "true" : "false", popup: isDnk ? "dialog" : "false", off,
       go: () => { if (!cur || off) return; if (isDnk) i.act.openDnk(cur.id); else i.act.record(cur.id, r.key); },

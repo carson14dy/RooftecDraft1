@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createMemoryCanvassStore } from "../../app/lib/canvass-store";
-import { decide, enqueue, type FetchFn, sync, withTimeout } from "../../app/lib/canvass-sync";
+import { decide, enqueue, type FetchFn, dnkWithoutReasonFingerprint, DNK_WITHOUT_REASON_KEY, notVisitedFingerprint, NOT_VISITED_WARNING_KEY, sync, withTimeout } from "../../app/lib/canvass-sync";
+import { fingerprintOf } from "../../server/warnings";
 
 const reply = (status: number, body: unknown = {}) => ({ status, json: async () => body });
 const scripted = (...answers: Array<ReturnType<typeof reply> | Error>) => {
@@ -24,6 +25,7 @@ describe("decide", () => {
     [409, "hold", "do_not_knock_permanent"],
     [409, "hold", "dnk_reason_required"],
     [409, "hold", "key_reused"],
+    [409, "hold", "acknowledge_required"],
     [400, "hold"],
     [404, "hold"],
     [403, "hold"],
@@ -63,6 +65,36 @@ describe("enqueue", () => {
     expect(await enqueue(s, { membershipId: "m1", buildingId: "b1", status: "no_answer" })).toEqual({ ok: false, refusal: "dnk_queued" });
     expect((await enqueue(s, { membershipId: "m1", buildingId: "b2", status: "no_answer" })).ok).toBe(true);
     expect(await s.listOutbox()).toHaveLength(2);
+  });
+});
+
+describe("the Not visited acknowledgement (Gates 3)", () => {
+  it("the phone's fingerprint is the server's own, so the queued write needs no second question", async () => {
+    const id = "6f1c1c2e-0000-4000-8000-000000000001";
+    expect(await notVisitedFingerprint(id, "no_answer")).toBe(fingerprintOf({ table: "building_index", id }, { key: NOT_VISITED_WARNING_KEY, values: { from: "no_answer", to: "not_visited" } }));
+  });
+  it("Do not knock with no reason queues once acknowledged, with no dnkReason in the body, and the fingerprint is the server's", async () => {
+    const id = "6f1c1c2e-0000-4000-8000-000000000002";
+    const fp = await dnkWithoutReasonFingerprint(id);
+    expect(fp).toBe(fingerprintOf({ table: "building_index", id }, { key: DNK_WITHOUT_REASON_KEY, values: {} }));
+    const s = createMemoryCanvassStore();
+    const r = await enqueue(s, { membershipId: "m1", buildingId: id, status: "do_not_knock", acknowledge: [fp] }, () => new Date("2026-12-12T10:00:00Z"));
+    expect(r.ok && JSON.parse(r.item.body)).toMatchObject({ status: "do_not_knock", acknowledge: [fp] });
+    expect(r.ok && "dnkReason" in JSON.parse(r.item.body)).toBe(false);
+  });
+  it("travels with the queued body, and is left out when there is none", async () => {
+    const s = createMemoryCanvassStore();
+    const r = await enqueue(s, { membershipId: "m1", buildingId: "b1", status: "not_visited", acknowledge: ["ab"] }, () => new Date("2026-12-12T10:00:00Z"));
+    expect(r.ok && JSON.parse(r.item.body)).toEqual({ kind: "status", idempotencyKey: r.ok && r.item.id, status: "not_visited", acknowledge: ["ab"], observedAt: "2026-12-12T10:00:00.000Z" });
+    const n = await enqueue(s, { membershipId: "m1", buildingId: "b2", status: "not_visited", acknowledge: [] });
+    expect(n.ok && "acknowledge" in JSON.parse(n.item.body)).toBe(false);
+  });
+  it("a later acknowledge_required answer holds the item with its warning, and loses nothing", async () => {
+    const s = createMemoryCanvassStore();
+    await enqueue(s, { membershipId: "m1", buildingId: "b1", status: "not_visited", acknowledge: ["stale"] });
+    const r = await sync(s, scripted(reply(409, { error: "acknowledge_required", message: "This door already has a result." })).fn, "m1");
+    expect(r).toMatchObject({ sent: 0, held: 1, kept: 0 });
+    expect(await s.listHeld()).toMatchObject([{ code: "acknowledge_required", message: "This door already has a result.", buildingId: "b1" }]);
   });
 });
 

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import type { HeldItem, OutboxItem, StoredDoors } from "../../app/lib/canvass-store";
-import { dnkAgeLine, firstOpenDoor, licenceLine, nextDoorId, phoneDoors, phoneValues, type PhoneActions, type PhoneInput } from "../../app/pages/canvass/phone/values";
+import { dnkAgeLine, firstOpenDoor, licenceLine, NOT_VISITED_WARNING, nextDoorId, phoneDoors, phoneValues, type PhoneActions, type PhoneInput } from "../../app/pages/canvass/phone/values";
 import CanvassPhone from "../../app/ui/generated/Canvass-Phone";
 import type { Bag } from "../../app/ui/runtime";
 import en from "../../public/words/en.json";
@@ -119,6 +119,20 @@ describe("the licence line", () => {
     const tiles = pgD(v).tiles as Bag[];
     expect(tiles.filter((t) => t.label !== "Not visited").every((t) => t.off === false)).toBe(true);
     expect((pgD(v).why as Array<{ t: string }>).some((w) => /server checks your license when it arrives/.test(w.t))).toBe(true);
+  });
+});
+
+describe("Not visited over a recorded door (Gates 3)", () => {
+  it("is offered, calls record, and shows the warning only after the first tap", () => {
+    const i = input({ selectedId: id(4) });
+    const nv = (pgD(phoneValues(i)).tiles as Bag[]).find((t) => t.label === "Not visited")!;
+    expect(nv.off).toBe(false);
+    (nv.go as () => void)();
+    expect(i.act.record).toHaveBeenCalledWith(id(4), "not_visited");
+    const lines = (v: Bag) => (pgD(v).why as Array<{ t: string }>).map((w) => w.t);
+    expect(lines(phoneValues(i))).not.toContain(NOT_VISITED_WARNING);
+    expect(lines(phoneValues(input({ selectedId: id(4), nvAsk: id(4) })))).toContain(NOT_VISITED_WARNING);
+    expect(lines(phoneValues(input({ selectedId: id(4), nvAsk: id(1) })))).not.toContain(NOT_VISITED_WARNING);
   });
 });
 

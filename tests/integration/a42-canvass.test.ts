@@ -71,6 +71,29 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     expect(detail.body.dnkReasons.map((r: { id: string }) => r.id)).toEqual(["sign_posted", "asked_not_to_return"]);
   });
 
+  it("warns, and goes through on Acknowledge, when Not visited replaces a recorded result (Gates 3)", async () => {
+    const b = await building(w, 43.7090, -96.7090);
+    const url = `/api/canvass/buildings/${b}/events`;
+    // A door with no result yet takes Not visited with no warning.
+    expect((await w.request(w.estimatorA, "POST", url, status("not_visited"))).status).toBe(201);
+    expect((await w.request(w.estimatorA, "POST", url, status("not_interested"))).status).toBe(201);
+    const count = async () => Number((await w.pool.query("select count(*) as n from canvass_event where building_id = $1", [b])).rows[0].n);
+    const before = await count();
+    const body = status("not_visited");
+    const warned = await w.request(w.estimatorA, "POST", url, body);
+    expect([warned.status, warned.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(warned.body.warnings.map((x: { key: string }) => x.key)).toEqual(["canvass.not_visited_after_recorded"]);
+    expect(await count()).toBe(before);
+    const fp = warned.body.warnings[0].fingerprint;
+    const ok = await w.request(w.estimatorA, "POST", url, { ...body, acknowledge: [fp] });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    expect(await count()).toBe(before + 1);
+    const ack = await w.pool.query("select warning_key, subject_table, subject_id, fingerprint from warning_ack where subject_id = $1", [b]);
+    expect(ack.rows).toEqual([{ warning_key: "canvass.not_visited_after_recorded", subject_table: "building_index", subject_id: b, fingerprint: fp }]);
+    // The same request again replays.
+    expect((await w.request(w.estimatorA, "POST", url, { ...body, acknowledge: [fp] })).body.replayed).toBe(true);
+  });
+
   it("records Come back as a knock that needs a licence and does not lock the building", async () => {
     const b = await building(w, 43.7002, -96.7002);
     // The Project manager has no licence on file: a knock is refused, in the route.
@@ -95,9 +118,18 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
 
   it("refuses Do not knock without a reason in the route and the database, and accepts each reason (W20)", async () => {
     const b = await building(w, 43.7010, -96.7010);
+    // Gates 3: no reason warns (409 acknowledge_required, nothing written) and goes through on Acknowledge with the reason left null.
     const none = await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, status("do_not_knock"));
-    expect(none.status).toBe(400);
-    expect(none.body.error).toBe("dnk_reason_required");
+    expect([none.status, none.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(none.body.warnings.map((x: { key: string }) => x.key)).toEqual(["canvass.dnk_without_reason"]);
+    expect(Number((await w.pool.query("select count(*) as n from canvass_event where building_id = $1", [b])).rows[0].n)).toBe(0);
+    const bare = await building(w, 43.7013, -96.7013);
+    const bareBody = status("do_not_knock");
+    const bareWarn = await w.request(w.ownerA, "POST", `/api/canvass/buildings/${bare}/events`, bareBody);
+    const done = await w.request(w.ownerA, "POST", `/api/canvass/buildings/${bare}/events`, { ...bareBody, acknowledge: [bareWarn.body.warnings[0].fingerprint] });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    expect(done.body.canvass).toMatchObject({ status: "do_not_knock", dnkReason: null, dnkReasonWords: "reason not recorded" });
+    expect((await w.pool.query("select warning_key from warning_ack where subject_id = $1", [bare])).rows).toEqual([{ warning_key: "canvass.dnk_without_reason" }]);
     expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, dnk("rude"))).status).toBe(400);
     expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, status("interested", { dnkReason: "sign_posted" }))).status).toBe(400);
     // The database: no reason, a wrong reason, and a reason on another result.
@@ -192,11 +224,10 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     expect(retry.body.canvass).toMatchObject({ status: "do_not_knock", dnkReason: null, dnkReasonWords: "reason not recorded" });
     // The same key with a reason is a different request.
     expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, { idempotencyKey: key, kind: "status", status: "do_not_knock", dnkReason: "sign_posted" })).status).toBe(409);
-    // A new Do not knock without a reason (a new key) is still refused, on a building with no history.
+    // A new Do not knock without a reason (a new key) warns, on a building with no history.
     const fresh = await building(w, 43.7036, -96.7036);
     const none = await w.request(w.ownerA, "POST", `/api/canvass/buildings/${fresh}/events`, status("do_not_knock"));
-    expect(none.status).toBe(400);
-    expect(none.body.error).toBe("dnk_reason_required");
+    expect([none.status, none.body.error]).toEqual([409, "acknowledge_required"]);
     // A reason-given request replays by its own fingerprint.
     const given = dnk("sign_posted");
     expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${fresh}/events`, given)).status).toBe(201);

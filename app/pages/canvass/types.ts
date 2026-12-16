@@ -237,7 +237,7 @@ export interface CanvassActions {
   closeBuilding(): void;
   // record (canvass.record: Owner/Admin, Project manager, Sales). Each is one POST /api/canvass/buildings/:id/events with a new idempotency key.
   /** A door result; `dnkReason` is required for Do not knock and refused for any other result. */
-  recordResult(buildingId: string, status: CanvassStatus, dnkReason?: DnkReason): Promise<void>;
+  recordResult(buildingId: string, status: CanvassStatus, dnkReason?: DnkReason, acknowledge?: readonly string[]): Promise<void>;
   addNote(buildingId: string, note: string): Promise<void>;
   // manage (canvass.manage: Owner/Admin)
   /** One building's assignee ("" clears), kind "assign". */

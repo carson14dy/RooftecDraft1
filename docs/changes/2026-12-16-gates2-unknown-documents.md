@@ -27,4 +27,4 @@ A fully known input gives the same document, the same canonical JSON and the sam
 - `npx vitest run packages/domain/test/change-order-document.test.ts packages/domain/test/payment-document.test.ts`: 32 passed.
 - Reviewer: pass, no blocker. Of its two optional findings, a blank customer or property now prints "not set" too (fixed, tested); lines beside an unknown change are intended (above).
 - `npm run typecheck`: clean.
-- `npm test`: 372 files passed, 1 skipped; 6491 tests passed, 1 expected fail, 5 skipped, 1 todo.
+- `npm test`: 372 files passed, 1 skipped; 6493 tests passed, 1 expected fail, 5 skipped, 1 todo.

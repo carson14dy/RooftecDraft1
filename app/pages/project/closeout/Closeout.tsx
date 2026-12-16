@@ -35,7 +35,7 @@ const KitSheets = lazy(() =>
 /** The heading each sheet puts focus on when it opens. */
 const FOCUS: Record<string, string> = { md: "pg-md-h", walk: "pg-wk-h", rec: "pg-91-h", doc: "pg-92-h", rev: "pg-rv-h", reg: "pg-rg-h", close: "pg-cl-h", punch: "kit-sheet-s-h", fix: "kit-sheet-s-h", cb: "kit-sheet-s-h" };
 
-export function Closeout({ office, jobId, role, timeZone, viewing }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string; viewing?: boolean }) {
+export function Closeout({ office, toast, jobId, role, timeZone, viewing }: { office: Bag; toast?: { show: (text: string, undo?: (() => void) | null) => void }; jobId: string; role: MemberRole; timeZone?: string; viewing?: boolean }) {
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload } = useCloseoutData(jobId, role);
@@ -54,7 +54,8 @@ export function Closeout({ office, jobId, role, timeZone, viewing }: { office: B
   uiRef.current = ui;
   // One idempotency key per intent: a new one when a sheet opens and when a field changes.
   const key = useRef(newKey());
-  const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
+  // The office popup manager's toast (app/routes/project-*.tsx passes it beside the frame bag, from useOffice()).
+  const toastOf = toast;
   const toastRef = useRef(toastOf);
   toastRef.current = toastOf;
   const say = useCallback((text: string) => toastRef.current?.show(text, null), []);

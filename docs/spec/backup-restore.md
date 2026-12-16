@@ -46,6 +46,16 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
   - Customer exports never include internal cost, overhead or profit (S15).
   - Exports are company-scoped (invariant 1) and carry only permitted photos and source data. A denied export right blocks only that source's use (FX14).
 
+## Project bundle (sample 7, 2026-12-16)
+
+- **What it is.** One zip that the Owner or an Admin downloads. It holds everything the app keeps for the chosen jobs, in format `rooftec-bundle/1`, and the zip's README describes the layout. Download it from Settings, below the board, with "Download project bundle" (the sample jobs, or all jobs). The command is `node server/cli.js export-bundle --email <owner> --out <file.zip> [--sample-only | --project <id or job number>...]`.
+- **How it is read.** One read-only snapshot, streamed one job at a time. A bundle past the zip's 4 GB limit is refused.
+- **What it leaves out.** Auth tables, sessions, passwords, two-factor values and link token hashes stay out, including any inside audit values. So do other members' private notes and notifications.
+- **Loading.** `node server/cli.js import-bundle <file.zip> --email <owner>` loads a bundle into an empty company on a local install.
+  - **Checks first:** the format, the database version (it must equal the local `schema_version()`) and every file's SHA-256.
+  - **The load:** it works as a restore does. Ids, times and history are kept. User triggers are off and foreign keys deferred inside one transaction, and both are restored before commit. This is the one exception to the T12 trigger guard, and it needs Carson's yes.
+  - **Re-runs:** a second load changes nothing.
+
 ## Retention and deletion
 
 - **Soft delete.** Deleted records can be restored. Permanent delete is admin-only, is logged, and is blocked once a record has been approved or used (S6).

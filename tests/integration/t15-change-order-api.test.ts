@@ -475,7 +475,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       expect(acc.status, JSON.stringify(acc.body)).toBe(200);
       expect(acc.body.schedule.number).toBe(2);
       const again = await postSchedule(w, e.agreementId, { deposit: "5000.00", progress: "3000.00", final: "3200.00" });
-      expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "schedule_invoiced"]);
+      expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "acknowledge_required"]); // gates 2: payment.schedule_replaces_invoiced warns
       expect(Number((await one<{ n: string }>("select count(*) as n from payment_schedule where agreement_id = $1", [e.agreementId])).n)).toBe(2);
       // the deposit stays 3,000.00 on the schedule in force, and a progress invoice is not due against an $8,000 plan
       const prog = await invoice(w, e.agreementId, "progress");

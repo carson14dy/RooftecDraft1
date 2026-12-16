@@ -185,8 +185,9 @@ describe.skipIf(!hasDatabase)("T15: change-order money on the server", () => {
     expect(out.schedule!.number).toBe(2);
     const again = await invoice(w, e.agreementId, "deposit");
     expect(again.status, JSON.stringify(again.body)).toBe(409);
-    expect(again.body.error).toBe("already_invoiced");
-    expect(again.body.documentId).toBe(first.body.document.id);
+    // Gates 2 (Carson, 2026-12-16): a second invoice warns and names the first (payment.second_invoice).
+    expect(again.body.error).toBe("acknowledge_required");
+    expect(again.body.warnings[0]).toMatchObject({ key: "payment.second_invoice", values: { existingInvoiceId: first.body.document.id } });
   });
 
   it("7: no schedule after a change: the ledger's contract is the changed total", async () => {

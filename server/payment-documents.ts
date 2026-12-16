@@ -28,6 +28,7 @@ import { noticePayment } from "./notifications";
 import { printPaymentPaper } from "./payment-pdf";
 import { customerContext, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * The payment documents (T14, P4, P18, S49): an invoice, a receipt and a credit memo, each built by the domain from
@@ -216,17 +217,20 @@ function assertPrintableText(value: string | null | undefined, subject: string, 
 
 export interface Facts {
   s49: ReturnType<typeof s49Block>;
-  customer: Entered<string>;
+  /** Null only when the caller acknowledged that the customer's name is not set (gates 2): the document then prints "not set". */
+  customer: Entered<string> | null;
 }
 
 /**
  * The S49 block and the customer's names for a customer document of this agreement, or a 409 required_fields naming what
  * is missing. Shared by the payment, change-order and closeout documents.
  */
-export async function customerDocumentFacts(c: pg.PoolClient, agreementId: string): Promise<Facts> {
+export async function customerDocumentFacts(c: pg.PoolClient, agreementId: string): Promise<Facts & { customer: Entered<string> }>;
+export async function customerDocumentFacts(c: pg.PoolClient, agreementId: string, acknowledged: boolean): Promise<Facts>;
+export async function customerDocumentFacts(c: pg.PoolClient, agreementId: string, acknowledged = false): Promise<Facts> {
   const s49 = s49Block(await companyIdentity(c));
   const missing = missingS49(s49);
-  if (missing.length > 0) throw new HttpError(409, "required_fields", "A payment document needs the contractor's legal name and address (S49) on the company record.", { missing });
+  if (missing.length > 0 && !acknowledged) throw new HttpError(409, "required_fields", "A payment document needs the contractor's legal name and address (S49) on the company record.", { missing });
   assertPrintableText(s49.legalName?.value, "The legal name on the company record", "legal name");
   assertPrintableText(s49.address?.value, "The address on the company record", "address");
   assertPrintableText(s49.cityLicense?.value, "The City license no. on the company record", "City license no.");
@@ -237,11 +241,11 @@ export async function customerDocumentFacts(c: pg.PoolClient, agreementId: strin
     const each = await c.query<{ display_name: string }>("select display_name from agreement_signer where agreement_id = $1 order by position", [agreementId]);
     each.rows.forEach((r, n) => assertPrintableText(r.display_name, `The name of signer ${n + 1}`, `signer ${n + 1} name`));
   }
-  if (names === null) throw new HttpError(409, "required_fields", "A payment document needs the customer's name.", { missing: ["customer"] });
-  return { s49, customer: entered(names, "agreement signers", "") };
+  if (names === null && !acknowledged) throw new HttpError(409, "required_fields", "A payment document needs the customer's name.", { missing: ["customer"] });
+  return { s49, customer: names === null ? null : entered(names, "agreement signers", "") };
 }
 
-const baseFacts = customerDocumentFacts;
+const baseFacts = (c: pg.PoolClient, agreementId: string, acknowledged: boolean): Promise<Facts> => customerDocumentFacts(c, agreementId, acknowledged);
 
 /** The property address text for a customer document of this agreement (409 required_fields when it is missing). */
 export async function agreementPropertyText(c: pg.PoolClient, agreementId: string): Promise<Entered<string>> {
@@ -250,11 +254,44 @@ export async function agreementPropertyText(c: pg.PoolClient, agreementId: strin
   return propertyText(c, a);
 }
 
-async function propertyText(c: pg.PoolClient, a: { version_id: string; version_number: number; project_id: string }): Promise<Entered<string>> {
+async function propertyText(c: pg.PoolClient, a: { version_id: string; version_number: number; project_id: string }): Promise<Entered<string>>;
+async function propertyText(c: pg.PoolClient, a: { version_id: string; version_number: number; project_id: string }, acknowledged: boolean): Promise<Entered<string> | null>;
+async function propertyText(c: pg.PoolClient, a: { version_id: string; version_number: number; project_id: string }, acknowledged = false): Promise<Entered<string> | null> {
   const p = (await customerContext(c, { id: a.version_id, number: a.version_number, project_id: a.project_id }, null, null)).propertyText;
-  if (p === null) throw new HttpError(409, "required_fields", "A payment document needs the property's address.", { missing: ["property address"] });
+  if (p === null) {
+    if (acknowledged) return null;
+    throw new HttpError(409, "required_fields", "A payment document needs the property's address.", { missing: ["property address"] });
+  }
   assertPrintableText(p.value, "The property address on the Project", "property address");
   return p;
+}
+
+/** What a customer document of this agreement has no value for: the contractor's legal name and address (S49), the customer's name, the property's address. */
+function gapsOf(facts: Facts, property: Entered<string> | null): string[] {
+  return [...missingS49(facts.s49), ...(facts.customer === null ? ["customer"] : []), ...(property === null ? ["property address"] : [])];
+}
+
+/** Whether the person already pressed Acknowledge for missing document fields on this agreement (a receipt built later, in the payment's own transaction, then prints "not set"). */
+export async function requiredFieldsAcknowledged(c: pg.PoolClient, agreementId: string): Promise<boolean> {
+  const { rowCount } = await c.query("select 1 from warning_ack where subject_table = 'agreement' and subject_id = $1 and warning_key = 'payment_document.required_fields' limit 1", [agreementId]);
+  return (rowCount ?? 0) > 0;
+}
+
+/** The warning for missing document fields (gates 2: it never refuses; the paper prints "not set"). Null when nothing is missing. */
+export function requiredFieldsWarning(gaps: readonly string[], document: string): Warning | null {
+  if (gaps.length === 0) return null;
+  return {
+    key: "payment_document.required_fields",
+    text: `A ${document} prints the contractor's legal name and address, the customer's name and the property's address, and ${gaps.join(", ")} ${gaps.length === 1 ? "is" : "are"} not set. Acknowledge to write it with "not set" in ${gaps.length === 1 ? "that place" : "each place"}, or add ${gaps.length === 1 ? "it" : "them"} first.`,
+    values: { document, missing: [...gaps] },
+  };
+}
+
+/** The gaps a document of this agreement would have, read without refusing (a text that would print an internal word still refuses). */
+async function documentGaps(c: pg.PoolClient, a: AgreementRow): Promise<{ facts: Facts; property: Entered<string> | null; gaps: string[] }> {
+  const facts = await baseFacts(c, a.id, true);
+  const property = await propertyText(c, a, true);
+  return { facts, property, gaps: gapsOf(facts, property) };
 }
 
 /**
@@ -262,11 +299,19 @@ async function propertyText(c: pg.PoolClient, a: { version_id: string; version_n
  * text would trip the database's internal_figure backstop. Read-only; the inbound worker calls it before a settled
  * payment is stored, so nothing is stranded.
  */
-export async function assertDocumentFacts(c: pg.PoolClient, agreementId: string): Promise<void> {
+export async function assertDocumentFacts(c: pg.PoolClient, agreementId: string, acknowledged = false): Promise<void> {
   const a = (await c.query<{ version_id: string; version_number: number; project_id: string }>("select version_id, version_number, project_id from agreement where id = $1", [agreementId])).rows[0];
   if (!a) throw new HttpError(404, "not_found", "Not found.");
-  await baseFacts(c, agreementId);
-  await propertyText(c, a);
+  await baseFacts(c, agreementId, acknowledged);
+  await propertyText(c, a, acknowledged);
+}
+
+/** The gaps a receipt (or any payment document) of this agreement would have, for the route that asks before writing. Throws only for text that would print an internal word. */
+export async function documentGapsOf(c: pg.PoolClient, agreementId: string): Promise<string[]> {
+  const a = (await c.query<{ version_id: string; version_number: number; project_id: string }>("select version_id, version_number, project_id from agreement where id = $1", [agreementId])).rows[0];
+  if (!a) throw new HttpError(404, "not_found", "Not found.");
+  const facts = await baseFacts(c, agreementId, true);
+  return gapsOf(facts, await propertyText(c, a, true));
 }
 
 async function companyDay(c: pg.PoolClient, timeZone: string): Promise<string> {
@@ -411,17 +456,15 @@ export async function createInvoice(
   c: pg.PoolClient,
   agreementId: string,
   input: { installment: InstallmentKind; key: string; requestSha256: string },
+  body: unknown = undefined,
 ): Promise<{ document: PaymentDocumentView; replayed: boolean }> {
   const { a } = await lockedAgreement(c, agreementId);
   await payLock(c, a.id);
   const replay = await replayOf(c, input.key, input.requestSha256);
   if (replay) return { document: replay, replayed: true };
-  if (a.state !== "executed") throw new HttpError(409, "not_executed", "An invoice is written on an executed agreement.");
+  // What cannot be done at all says what to add (no schedule, nothing due); then the rules that warn.
   const sched = (await c.query<{ id: string; contract_cents: string }>("select id, contract_cents::text from payment_schedule where agreement_id = $1 order by schedule_number desc limit 1", [a.id])).rows[0];
   if (!sched) throw new HttpError(409, "no_schedule", "Enter the installment schedule first.");
-  // One invoice per installment on the whole agreement: a change order's new schedule does not reopen an invoiced installment.
-  const existing = await c.query<{ id: string }>("select id from payment_document where agreement_id = $1 and kind = 'invoice' and installment_kind = $2::installment_kind", [a.id, input.installment]);
-  if (existing.rows[0]) throw new HttpError(409, "already_invoiced", "This installment already has an invoice on this agreement.", { documentId: existing.rows[0].id });
   const inst = (await c.query<{ due_upon: string; lien_waiver_point: "none" | "progress" | "final" }>("select due_upon, lien_waiver_point from installment where schedule_id = $1 and kind = $2::installment_kind", [sched.id, input.installment])).rows[0];
   if (!inst) throw new HttpError(409, "no_schedule", "The schedule has no such installment.");
   const collected = BigInt((await c.query<{ v: string }>("select money_collected(app_company_id(), $1)::text as v", [a.id])).rows[0]!.v);
@@ -430,15 +473,37 @@ export async function createInvoice(
   const dueOrUnknown = invoiceDue({ through: input.installment, installments: amounts, collected, credits });
   if (!dueOrUnknown.known) throw new HttpError(409, "nothing_due", "Nothing is due on this installment: it is paid.");
   const due = dueOrUnknown.value;
-  const facts = await baseFacts(c, a.id);
-  const property = await propertyText(c, a);
+  const { facts, property, gaps } = await documentGaps(c, a);
+
+  // Gates 2 (Carson, 2026-12-16): an agreement that is not executed, a second invoice for an installment and missing document fields each warn; the press lets the invoice through.
+  const warnings: Warning[] = [];
+  if (a.state !== "executed") {
+    warnings.push({
+      key: "payment.invoice_not_executed",
+      text: `An invoice is written on an executed agreement, and this agreement is ${a.state}. Acknowledge to write it anyway.`,
+      values: { state: a.state, installment: input.installment },
+    });
+  }
+  // One invoice per installment on the whole agreement: a change order's new schedule does not reopen an invoiced installment.
+  const existing = await c.query<{ id: string }>("select id from payment_document where agreement_id = $1 and kind = 'invoice' and installment_kind = $2::installment_kind order by created_at, id limit 1", [a.id, input.installment]);
+  if (existing.rows[0]) {
+    warnings.push({
+      key: "payment.second_invoice",
+      text: `The ${input.installment} installment already has an invoice on this agreement. Acknowledge to write a second one; the first stays as it was issued.`,
+      values: { installment: input.installment, existingInvoiceId: existing.rows[0].id },
+    });
+  }
+  const fields = requiredFieldsWarning(gaps, "invoice");
+  if (fields) warnings.push(fields);
+  if (warnings.length) await requireAcknowledged(c, { table: "agreement", id: a.id, projectId: a.project_id }, warnings, body);
+
   const issuedDay = await companyDay(c, a.time_zone);
   const contract = BigInt(sched.contract_cents);
   const doc = building(() =>
     buildInvoice({
       s49: facts.s49, customer: facts.customer, property, issuedDay, installment: input.installment, dueUpon: entered(inst.due_upon, "installment schedule", ""),
       contract, paidToDate: collected, dueNow: due, credits, lienWaiver: inst.lien_waiver_point,
-    }),
+    }, { acknowledged: ["required_fields"] }),
   );
   const id = await insertDocument(c, {
     projectId: a.project_id, agreementId: a.id, scheduleId: sched.id, kind: "invoice", installment: input.installment, schema: "rooftec.invoice/1",
@@ -453,6 +518,7 @@ export async function createCreditMemo(
   c: pg.PoolClient,
   invoiceId: string,
   input: { amount: Cents; reason: string; key: string; requestSha256: string },
+  body: unknown = undefined,
 ): Promise<{ document: PaymentDocumentView; replayed: boolean }> {
   const first = (await c.query<{ agreement_id: string }>("select agreement_id from payment_document where id = $1", [invoiceId])).rows[0];
   if (!first) throw new HttpError(404, "not_found", "Not found.");
@@ -464,28 +530,50 @@ export async function createCreditMemo(
     "select id, kind, schedule_id, installment_kind, contract_cents::text, due_now_cents::text, document_json from payment_document where id = $1", [invoiceId])).rows[0];
   if (!inv) throw new HttpError(404, "not_found", "Not found.");
   if (inv.kind !== "invoice") throw new HttpError(409, "not_invoice", "A credit memo corrects an invoice.");
-  if (a.state !== "executed" && a.state !== "cancelled") throw new HttpError(409, "not_executed", "A credit memo is written on an executed or cancelled agreement.");
   if (input.amount <= 0n) throw new HttpError(400, "invalid", "The credit amount is more than zero.");
+  const reason = documentText(input.reason, "reason");
+  if (reason.length > 200) throw new HttpError(400, "invalid", "reason is text of 1 to 200 characters.");
   const due = BigInt(inv.due_now_cents ?? "0");
   const credits = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from payment_document where corrects_document_id = $1 and kind = 'credit_memo'", [inv.id])).rows[0]!.v);
-  if (credits + input.amount > due) throw new HttpError(409, "exceeds_due", `Credits would pass the invoice's amount due (${formatDocumentBalance(due)}).`);
   // The credit rule: the schedule's credits never pass the installments through this invoice's, so a running-balance
   // invoice cannot credit an earlier installment a second time (the 018 guard checks the same).
   const through = BigInt((await c.query<{ v: string }>("select coalesce(sum(amount_cents), 0)::text as v from installment where schedule_id = $1 and kind <= $2::installment_kind", [inv.schedule_id, inv.installment_kind])).rows[0]!.v);
   const onSchedule = await scheduleCredits(c, inv.schedule_id);
-  if (onSchedule + input.amount > through) {
-    throw new HttpError(409, "exceeds_due", `Credits on this schedule would pass the installments through this invoice (${formatDocumentBalance(through)}).`);
+  // A credit memo prints the contractor and the customer, not the property.
+  const facts = await baseFacts(c, a.id, true);
+  const gaps = [...missingS49(facts.s49), ...(facts.customer === null ? ["customer"] : [])];
+
+  // Gates 2 (Carson, 2026-12-16): an agreement that is not executed or cancelled, credits past what is due and missing document fields each warn; the press lets the credit memo through.
+  const warnings: Warning[] = [];
+  if (a.state !== "executed" && a.state !== "cancelled") {
+    warnings.push({
+      key: "payment.credit_memo_not_executed",
+      text: `A credit memo is written on an executed or cancelled agreement, and this agreement is ${a.state}. Acknowledge to write it anyway.`,
+      values: { state: a.state },
+    });
   }
-  const reason = documentText(input.reason, "reason");
-  if (reason.length > 200) throw new HttpError(400, "invalid", "reason is text of 1 to 200 characters.");
-  const facts = await baseFacts(c, a.id);
+  // Credits past the installments invoiced through this invoice cannot be shown by the ledger (it holds no credit beyond what was invoiced): nothing to acknowledge, so it says so.
+  if (onSchedule + input.amount > through) {
+    throw new HttpError(409, "exceeds_due", `Credits on this schedule would pass the installments through this invoice (${formatDocumentBalance(through)}): a credit memo cannot credit more than was invoiced.`);
+  }
+  if (credits + input.amount > due) {
+    warnings.push({
+      key: "payment.credit_exceeds_due",
+      text: `Credits would pass the invoice's amount due (${formatDocumentBalance(due)}). Acknowledge to write the credit memo anyway.`,
+      values: { amountCents: input.amount.toString(), creditsSoFarCents: credits.toString(), dueCents: due.toString() },
+    });
+  }
+  const fields = requiredFieldsWarning(gaps, "credit memo");
+  if (fields) warnings.push(fields);
+  if (warnings.length) await requireAcknowledged(c, { table: "payment_document", id: inv.id, projectId: a.project_id }, warnings, body);
+
   const issuedDay = await companyDay(c, a.time_zone);
   const invoice: InvoiceDocument = invoiceFromJson(inv.document_json);
   const doc = building(() =>
     buildCreditMemo({
       s49: facts.s49, customer: facts.customer, issuedDay, invoiceRef: { issuedOn: invoice.issuedOn, installment: inv.installment_kind },
       amount: input.amount, reason: entered(reason, "entered by Owner/Admin", ""),
-    }),
+    }, { acknowledged: ["required_fields"] }),
   );
   // The ledger's balance before and after the credit, in this transaction; no schedule reads unknown. The work address is optional here.
   const latest = (await c.query<{ contract_cents: string }>("select contract_cents::text from payment_schedule where agreement_id = $1 order by schedule_number desc limit 1", [a.id])).rows[0];
@@ -532,15 +620,17 @@ export async function createReceipt(c: pg.PoolClient, paymentEventId: string): P
     const credits = await scheduleCredits(c, sched.id);
     const remaining = contract - credits - collected > 0n ? contract - credits - collected : 0n;
     const overpaid = collected + credits - contract > 0n ? collected + credits - contract : 0n;
-    const facts = await baseFacts(c, a.id);
-    const property = await propertyText(c, a);
+    // The payment is recorded already (its own warning asked about missing fields): a receipt never fails the payment, and prints "not set" for what is missing once that was acknowledged.
+    const acknowledged = await requiredFieldsAcknowledged(c, a.id);
+    const facts = await baseFacts(c, a.id, acknowledged);
+    const property = await propertyText(c, a, acknowledged);
     const amount = BigInt(ev.amount_cents!);
     const doc = building(() =>
       buildReceipt({
         s49: facts.s49, customer: facts.customer, property,
         payment: { amount, receivedOn: ev.occurred_on, tender: ev.tender === null ? null : entered(ev.tender, "entered by Owner/Admin", ""), installment },
         paidToDate: collected, remaining, credits, overpaid,
-      }),
+      }, { acknowledged: acknowledged ? ["required_fields"] : [] }),
     );
     documentId = await insertDocument(c, {
       projectId: a.project_id, agreementId: a.id, scheduleId: sched.id, kind: "receipt", installment, schema: "rooftec.receipt/1", contract, paidToDate: collected, dueNow: null,

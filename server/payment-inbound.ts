@@ -15,19 +15,20 @@ import {
   applicability,
   canonicalJson,
   depositCap,
+  formatDocumentBalance,
   formatDollars,
   fromCanonical,
-  missingS49,
 } from "@rooftec/domain";
 import type pg from "pg";
 
-import { companyIdentity, lockedAgreement, s49Block } from "./agreements";
+import { lockedAgreement } from "./agreements";
 import { type Tenant, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
 import { HttpError } from "./authorize";
 import { syncCommissionSafely } from "./commission";
-import { assertDocumentFacts } from "./payment-documents";
+import { assertDocumentFacts, documentGapsOf, requiredFieldsAcknowledged, requiredFieldsWarning } from "./payment-documents";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /** Test seams. Refused under NODE_ENV=production (D9). */
 export interface PaymentSeams {
@@ -125,7 +126,7 @@ function installmentOf(e: LedgerEvent, byId: ReadonlyMap<string, LedgerEvent>): 
 }
 
 /** tx1 (the caller's transaction): validate against what is applied and in flight, then store the manual entry. */
-export async function recordManualInbound(c: pg.PoolClient, agreementId: string, key: string, input: PaymentInput): Promise<{ inboundId: string; replayed: boolean }> {
+export async function recordManualInbound(c: pg.PoolClient, agreementId: string, key: string, input: PaymentInput, body: unknown = undefined): Promise<{ inboundId: string; replayed: boolean }> {
   const { a } = await lockedAgreement(c, agreementId);
   await c.query(PAY_LOCK, [agreementId]);
 
@@ -146,13 +147,18 @@ export async function recordManualInbound(c: pg.PoolClient, agreementId: string,
   const first = await replayOf();
   if (first) return first;
 
+  // What cannot be done at all says what to add (no schedule); the rules that can be passed warn, and the press lets the payment through (gates 2, Carson 2026-12-16).
+  const warnings: Warning[] = [];
   const moneyBack = input.kind === "refund" || input.kind === "reversal";
-  if (!(a.state === "executed" || (a.state === "cancelled" && moneyBack))) {
-    throw new HttpError(409, "not_executed", "Payments are recorded on an executed agreement.");
-  }
-
   const schedule = await currentSchedule(c, agreementId);
   if (!schedule) throw new HttpError(409, "no_schedule", "Enter the installment schedule first.");
+  if (!(a.state === "executed" || (a.state === "cancelled" && moneyBack))) {
+    warnings.push({
+      key: "payment.record_not_executed",
+      text: `Payments are recorded on an executed agreement, and this agreement is ${a.state}. Acknowledge to record it anyway.`,
+      values: { state: a.state, kind: input.kind, amountCents: input.amount.toString() },
+    });
+  }
 
   if (input.payerContactId !== null) {
     const { rows } = await c.query<{ role: string }>("select role from project_contact where id = $1 and project_id = $2", [input.payerContactId, a.project_id]);
@@ -162,19 +168,9 @@ export async function recordManualInbound(c: pg.PoolClient, agreementId: string,
   }
 
   if (input.kind === "settled") {
-    const missing = missingS49(s49Block(await companyIdentity(c)));
-    if (missing.length > 0) {
-      throw new HttpError(409, "required_fields", "A settled payment's receipt needs the contractor's legal name and address (S49) on the company record.", { missing });
-    }
-    const addr = await c.query<{ address_line: string | null }>(
-      "select pr.address_line from project p join property pr on pr.company_id = p.company_id and pr.id = p.property_id where p.id = $1",
-      [a.project_id],
-    );
-    if ((addr.rows[0]?.address_line ?? "").trim() === "") {
-      throw new HttpError(409, "required_fields", "A settled payment's receipt needs the property's address on the Project.", { missing: ["property address"] });
-    }
-    // Text that would print on the receipt and trip the document backstop is refused now, before anything is stored.
-    await assertDocumentFacts(c, agreementId);
+    // The payment is recorded either way; its receipt prints "not set" for what is missing once that is acknowledged. Text that would print an internal word still stops (R8).
+    const fields = requiredFieldsWarning(await documentGapsOf(c, agreementId), "receipt");
+    if (fields) warnings.push(fields);
   }
 
   const applied = await appliedRows(c, agreementId);
@@ -203,10 +199,16 @@ export async function recordManualInbound(c: pg.PoolClient, agreementId: string,
       }
       const cap = depositCap(BigInt(schedule.contract_cents), { cap: "on", percent: BigInt(String(rule.percent)), maxCents: BigInt(String(rule.maxCents)) });
       if (cap.known && cap.value !== "no_cap" && paid + input.amount > cap.value) {
-        throw new HttpError(409, "deposit_over_cap", "The deposit would pass the cap (the lesser of the percent and the dollar cap).");
+        warnings.push({
+          key: "payment.deposit_over_cap",
+          text: `The deposit would pass the cap of ${formatDocumentBalance(cap.value)} (the lesser of the percent and the dollar cap). Acknowledge to record it anyway.`,
+          values: { installment: "deposit", amountCents: input.amount.toString(), paidCents: paid.toString(), capCents: cap.value.toString() },
+        });
       }
     }
   }
+
+  if (warnings.length) await requireAcknowledged(c, { table: "agreement", id: a.id, projectId: a.project_id }, warnings, body);
 
   await c.query("savepoint inbound_insert");
   try {
@@ -474,7 +476,7 @@ export async function unappliedInbound(c: pg.PoolClient, agreementId: string): P
   const documentFacts = async () => {
     if (facts !== undefined) return facts;
     try {
-      await assertDocumentFacts(c, agreementId);
+      await assertDocumentFacts(c, agreementId, await requiredFieldsAcknowledged(c, agreementId));
       facts = null;
     } catch (error) {
       facts = error instanceof HttpError ? { reason: error.code, detail: error.message } : null;

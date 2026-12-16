@@ -172,14 +172,15 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       expect((await get(owner(), `/projects/${e.projectId}/commission`)).body.commission.leadTypeHistory.map((h: any) => [h.previous, h.leadType])).toEqual([["found", "company"], [null, "found"]]);
     });
 
-    it("an unknown profit gives an unknown line (never $0.00) that cannot be approved, in the route and in the database", async () => {
+    it("an unknown profit gives an unknown line (never $0.00) whose approval warns in the route and is refused by the database until acknowledged", async () => {
       const e = await job(gabe, null);
       await settle(e, "deposit", "3000.00");
       const [line] = await lines(e.projectId);
       expect(line.amount).toMatchObject({ known: false, reason: "this job's costs are not complete", text: LOSS_TEXT });
       expect(line.working.profit).toMatchObject({ known: false, text: LOSS_TEXT });
       const refused = await post(owner(), `/commission-lines/${line.id}/approve`);
-      expect([refused.status, refused.body.error]).toEqual([409, "amount_unknown"]);
+      // Gates 2 (Carson, 2026-12-16): approving an unknown amount warns (commission.approve_unknown_amount); the database holds the same rule until the press is on record.
+      expect([refused.status, refused.body.error, refused.body.warnings[0].key]).toEqual([409, "acknowledge_required", "commission.approve_unknown_amount"]);
       const db = await asMember(w, owner(), (c) => attemptWithMessage(c, "update commission_line set state = 'approved' where id = $1", [line.id]));
       expect(db).toMatch(/^23514.*unknown amount/);
       expect((await dbLines(e.projectId))[0]).toMatchObject({ amount: null, state: "earned" });
@@ -508,7 +509,8 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       const e = await job(gabe);
       await settle(e, "deposit", "3000.00");
       const [line] = await lines(e.projectId);
-      expect((await post(owner(), `/commission-lines/${line.id}/pay-out`)).body.error).toBe("not_approved");
+      // Gates 2 (Carson, 2026-12-16): paying out before approval warns (commission.pay_out_unapproved).
+      expect((await post(owner(), `/commission-lines/${line.id}/pay-out`)).body.warnings[0].key).toBe("commission.pay_out_unapproved");
       for (const m of [gabe, allen, jaran, w.crewA]) {
         expect((await post(m, `/commission-lines/${line.id}/approve`)).status, m.email).toBe(403);
         expect((await post(m, `/commission-lines/${line.id}/pay-out`)).status, m.email).toBe(403);

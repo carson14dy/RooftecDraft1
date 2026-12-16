@@ -184,7 +184,8 @@ describe.skipIf(!hasDatabase)("T14 ledger API: synthetic cap off", () => {
     expect(again.body.replayed).toBe(true);
     const dup = await invoice(w, e.agreementId, "deposit");
     expect(dup.status).toBe(409);
-    expect(dup.body.error).toBe("already_invoiced");
+    // Gates 2 (Carson, 2026-12-16): a second invoice for an installment warns; the Acknowledge writes it (gates2-payments.test.ts).
+    expect([dup.body.error, dup.body.warnings.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["payment.second_invoice"]]);
     expect((await invoice(w, e.agreementId, "later")).status).toBe(400);
   });
 
@@ -198,7 +199,7 @@ describe.skipIf(!hasDatabase)("T14 ledger API: synthetic cap off", () => {
     expect(a.body.document).toMatchObject({ kind: "credit_memo", amount: "100.00", correctsDocumentId: inv.body.document.id });
     expect((await post({})).status).toBe(200);
     expect((await post({ amount: "101.00" })).body.error).toBe("key_reused");
-    expect((await post({ idempotencyKey: key("memo"), amount: "3000.00" })).body.error).toBe("exceeds_due");
+    expect((await post({ idempotencyKey: key("memo"), amount: "3000.00" })).body.error).toBe("exceeds_due"); // still a stop (credits past the installments invoiced cannot be shown by the ledger)
     expect((await post({ idempotencyKey: key("memo"), amount: "0.00" })).status).toBe(400);
     expect((await post({ idempotencyKey: key("memo"), reason: "" })).status).toBe(400);
     expect((await post({ idempotencyKey: key("memo"), reason: "A simulated reason" })).status).toBe(400);
@@ -245,7 +246,8 @@ describe.skipIf(!hasDatabase)("T14 ledger API: synthetic cap off", () => {
     expect((await invoice(w, e.agreementId, "deposit")).status).toBe(201);
     const third = await postSchedule(w, e.agreementId, SPLIT);
     expect(third.status).toBe(409);
-    expect(third.body.error).toBe("schedule_invoiced");
+    // Gates 2 (Carson, 2026-12-16): it warns; the Acknowledge enters the schedule that replaces the invoiced one (gates2-payments.test.ts).
+    expect([third.body.error, third.body.warnings.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["payment.schedule_replaces_invoiced"]]);
   });
 
   it("10. refusals: tender with 'simulated', a card-like reference, and an unexecuted agreement", async () => {
@@ -268,7 +270,8 @@ describe.skipIf(!hasDatabase)("T14 ledger API: synthetic cap off", () => {
     const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
     const open = await pay(w, agreement.id, settled("100.00", "deposit", day));
     expect(open.status, JSON.stringify(open.body)).toBe(409);
-    expect(open.body.error).toBe("not_executed");
+    // No schedule is entered on this agreement: nothing to record against, so the answer says what to add (gates 2; the not-executed warning is in gates2-payments.test.ts).
+    expect(open.body.error).toBe("no_schedule");
     const page = await ledger(w, p.projectId);
     expect(page.status).toBe(200);
     expect(page.body.agreement).toBeNull();
@@ -311,7 +314,7 @@ describe.skipIf(!hasDatabase)("T14 ledger API: synthetic cap on", () => {
     const e = await executedAt(w, "10000.00");
     const over = await postSchedule(w, e.agreementId, SPLIT);
     expect(over.status, JSON.stringify(over.body)).toBe(409);
-    expect(over.body.error).toBe("deposit_over_cap");
+    expect([over.body.error, over.body.warnings.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["payment.deposit_over_cap"]]); // gates 2: warns, writes nothing
     const ok = await postSchedule(w, e.agreementId, { deposit: "1000.00", progress: "5000.00", final: "4000.00" });
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);
     expect(ok.body.schedule.capCheck).toBe("passed");
@@ -319,7 +322,7 @@ describe.skipIf(!hasDatabase)("T14 ledger API: synthetic cap on", () => {
     expect(page.body.capNotice).toBeNull();
     const toomuch = await pay(w, e.agreementId, settled("1000.01", "deposit", await today(w)));
     expect(toomuch.status).toBe(409);
-    expect(toomuch.body.error).toBe("deposit_over_cap");
+    expect([toomuch.body.error, toomuch.body.warnings.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["payment.deposit_over_cap"]]);
   });
 
   it("work days: the synthetic CLK-9 gives a provisional deadline; a correction replaces a day; a replay is 200", async () => {

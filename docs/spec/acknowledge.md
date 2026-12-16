@@ -58,3 +58,24 @@ The agreement read (`GET /projects/:id/agreement`) returns `warnings` for those 
 ## Trigger twins (gates 3, migration 360)
 
 Some converted rules are also enforced by a database trigger. `warning_acknowledged(subject_table, subject_id, key)` (migration 360) is true when a `warning_ack` row of this company exists for that subject and key. The route records the press with `requireAcknowledged` before its write, in the same transaction, so a trigger that repeats the rule lets the write through when this returns true. The trigger reads only the key and the subject, not the fingerprint: the route asks again when the facts change. Carson, 2026-12-16: "Nothing for the owner should be blocked".
+
+## Payments and commission converted (gates 2 payments, migrations 352 to 354, 2026-12-16)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge" and "Nothing for the owner should be blocked". The deposit cap (MNY-7), the executed-agreement rule, the one-invoice-per-installment rule and the invoiced-schedule rule now warn with Acknowledge for the Owner. Every figure is what it was computed to be; an unknown amount stays unknown.
+
+| Key | Subject | Where it is asked | Values |
+|---|---|---|---|
+| `payment.schedule_not_executed` | the agreement | an installment schedule | `state` |
+| `payment.deposit_over_cap` | the agreement | a schedule's deposit, or a payment on the deposit, past the MNY-7 cap; a schedule so entered is stored with cap check `over_cap_acknowledged` | `installment`, `amountCents`, `capCents` (and `paidCents` for a payment) |
+| `payment.schedule_replaces_invoiced` | the agreement | a new schedule for the same contract after an invoice exists; the new schedule supersedes, issued invoices stay as issued | `scheduleNumber`, `invoiceId` |
+| `payment.record_not_executed` | the agreement | a payment recorded on an agreement that is not executed (a refund or reversal on a cancelled one never asked) | `state`, `kind`, `amountCents` |
+| `payment.invoice_not_executed` | the agreement | an invoice | `state`, `installment` |
+| `payment.credit_memo_not_executed` | the agreement | a credit memo on an agreement that is not executed or cancelled | `state` |
+| `payment.second_invoice` | the agreement | a second invoice for an installment; the first stays | `installment`, `existingInvoiceId` |
+| `payment.credit_exceeds_due` | the invoice | credits past the invoice's amount due, within the installments invoiced through it | the amounts in cents |
+| `payment_document.required_fields` | the agreement | an invoice, credit memo or receipt with the contractor's legal name or address, the customer's name or the property's address not set; the paper prints "not set" there, and a payment is recorded either way | `document`, `missing` |
+| `commission.approve_unknown_amount` | the commission line | approve a line whose amount is unknown; it stays unknown, never 0 | `reason` |
+| `commission.pay_out_unapproved` | the commission line | pay out a line never approved (the approval stays empty) | `amountCents` |
+| `commission.rates_start_day` | the company | a new pair of rates that starts on or before today, or before the pair before it | `startDay`, `today`, `latestStartDay` |
+
+Kept, with the reason: no schedule, nothing due, credits past the installments invoiced through the invoice (the ledger holds no credit beyond what was invoiced, so it could not be read), an agreement never executed (no accepted contract to schedule), "a credit memo corrects an invoice", an unknown contract total (set the total first), a day that already has a pair of rates (`start_day_taken`), paying out an unknown amount (nothing to pay), a text that would print an internal word or constant ID on a customer document (R8, the database backstop), and every stale-schedule, key-reuse, event-reuse and role check. The database repeats each converted rule in a trigger that lets the write through when the press is on record (`warning_acknowledged()`): migration 352 (schedule, cap, ledger), 353 (documents; the one-invoice-per-installment unique index becomes a plain index) and 354 (commission lines and rates).

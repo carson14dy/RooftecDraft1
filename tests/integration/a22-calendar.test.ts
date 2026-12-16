@@ -431,10 +431,18 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
       const ok = await api(sales, "POST", `bookings/${r.id}/decline`, { revision: 1, reason: "Outside our area" });
       expect(ok.status, JSON.stringify(ok.body)).toBe(200);
       expect(ok.body.booking).toMatchObject({ state: "declined", declineReason: "Outside our area" });
-      // A declined request is not matched to a job; an accepted one still may be (and a pending one, tested below).
+      // A declined request is matched to a job only after Acknowledge; an accepted one still may be (and a pending one, tested below).
       const matchDeclined = await api(pm, "POST", `bookings/${r.id}/match`, { revision: ok.body.booking.revision, projectId: plain.projectId });
-      expect([matchDeclined.status, matchDeclined.body.error]).toEqual([409, "declined"]);
+      expect([matchDeclined.status, matchDeclined.body.error]).toEqual([409, "acknowledge_required"]);
+      expect(matchDeclined.body.warnings[0]).toMatchObject({ key: "booking.match_declined", acknowledged: null });
       expect((await w.pool.query("select project_id from booking_request where id = $1", [r.id])).rows[0].project_id).toBeNull();
+      expect((await w.pool.query("select 1 from warning_ack where subject_id = $1", [r.id])).rowCount).toBe(0);
+      const matchAcked = await api(pm, "POST", `bookings/${r.id}/match`, { revision: ok.body.booking.revision, projectId: plain.projectId, acknowledge: [matchDeclined.body.warnings[0].fingerprint] });
+      expect(matchAcked.status, JSON.stringify(matchAcked.body)).toBe(200);
+      expect((await w.pool.query("select project_id from booking_request where id = $1", [r.id])).rows[0].project_id).toBe(plain.projectId);
+      expect((await w.pool.query("select warning_key, project_id from warning_ack where subject_id = $1", [r.id])).rows).toEqual([{ warning_key: "booking.match_declined", project_id: plain.projectId }]);
+      const hist = await w.request(w.ownerA, "GET", `/api/projects/${plain.projectId}/history`);
+      expect(hist.body.history.some((h: { record: string }) => h.record.startsWith("Warning acknowledged"))).toBe(true);
       expect((await bell(w.ownerA, "booking_decided"))[0]!.text).toMatch(/declined/i);
       const day = dayFrom(tz, 54);
       expect((await feedOf(pm, day, day)).events.filter((e) => e.source === "booking" && e.id === r.id)).toEqual([]);

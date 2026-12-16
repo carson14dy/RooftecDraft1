@@ -12,6 +12,8 @@ import { useNavigate } from "react-router";
 import { STEP_GROUPS, STEP_LABELS, STEPS, type Step } from "@rooftec/domain";
 
 import { api, ApiError } from "../../lib/api";
+import { acknowledgeRequired, withAcknowledged, type WarningView } from "../../lib/acknowledge";
+import { AcknowledgeWarnings } from "../../kit/AcknowledgeWarnings";
 import { focusMenu, menuKey } from "../../kit/Menu";
 import { useOffice } from "../../shell/office-context";
 import { Page, PageAfter } from "../../ui/generated/_pages/Pipeline";
@@ -48,7 +50,7 @@ export function readHash(hash: string): { step?: string; hl?: string } {
 }
 
 /** The Move sheet's own state: the job, where it is, the step chosen, what the preview read, and the one request. */
-interface MoveSheet { id: string; job: string; current: string; chosen: string; revision: number | undefined; preview: PreviewInput | null; failed: boolean; err: string; busy: boolean }
+interface MoveSheet { id: string; job: string; current: string; chosen: string; revision: number | undefined; preview: PreviewInput | null; failed: boolean; err: string; busy: boolean; warnings: WarningView[]; acked: string[] }
 /** The reason dialog's: Retire or Restore, the job, the reason chosen and typed, the job's own revision (read when it opened) and the one request. */
 interface ReasonSheet { kind: ReasonKind; id: string; job: string; list: string; text: string; err: { list?: string; text?: string }; msg: string; busy: boolean; revision: number | null }
 
@@ -71,6 +73,7 @@ export function Pipeline({ who }: { who: Who }) {
   const [rowMenu, setRowMenu] = useState<{ id: string; right: number; top: number } | null>(null);
   const [move, setMove] = useState<MoveSheet | null>(null);
   const [reason, setReason] = useState<ReasonSheet | null>(null);
+  const [fileWarn, setFileWarn] = useState<{ id: string; warnings: WarningView[]; acked: string[]; busy: boolean } | null>(null);
   // A press while a request is out does nothing (K5): the ref answers at once, before the state has drawn "Moving…".
   const out = useRef(false);
   const list = usePipelineList(who, { chip, sort, step, view });
@@ -152,12 +155,28 @@ export function Pipeline({ who }: { who: Who }) {
     const locked = target ? lockText(who.role, r.step, target, null) : "";
     if (locked) return say(locked);
     setRowMenu(null);
-    setMove({ id, job: r.jobNumber, current: r.step, chosen: target ?? r.step, revision: r.moveRevision, preview: null, failed: false, err: "", busy: false });
+    setMove({ id, job: r.jobNumber, current: r.step, chosen: target ?? r.step, revision: r.moveRevision, preview: null, failed: false, err: "", busy: false, warnings: [], acked: [] });
     m.open("P-23", jobTrigger(r.jobNumber, e));
     api<{ stages: Array<{ key: string; state: string }>; retirement_reason: string | null }>("GET", `/api/projects/${id}`).then(
       (p) => setMove((s) => (s && s.id === id ? { ...s, preview: { stages: Object.fromEntries(p.stages.map((x) => [x.key, x.state])) as PreviewInput["stages"], retiredReason: p.retirement_reason ?? null } } : s)),
       () => setMove((s) => (s && s.id === id ? { ...s, failed: true } : s)),
     );
+  };
+  /** One request of the move. A 409 acknowledge_required is not a refusal: its warnings are shown, and Acknowledge sends the same request again (withAcknowledged). */
+  const sendMove = (s: MoveSheet, acked: string[]) => {
+    out.current = true;
+    setMove({ ...s, busy: true, err: "", acked });
+    const label = STEP_LABELS[s.chosen as Step];
+    const body = { step: s.chosen, revision: s.revision };
+    api("POST", `/api/pipeline/${s.id}/move`, acked.length ? withAcknowledged(body, acked) : body).then(
+      () => done(`${s.job} moved to ${label}. Nothing was signed, paid, delivered or readied.`),
+      (e) => {
+        const w = acknowledgeRequired(e);
+        if (w) return setMove((x) => (x && x.id === s.id ? { ...x, busy: false, err: "", warnings: w, acked } : x));
+        setMove((x) => (x && x.id === s.id ? { ...x, busy: false, err: messageOf(e), warnings: [], acked: [] } : x));
+        if (e instanceof ApiError && e.status === 409) list.reload();
+      },
+    ).finally(() => { out.current = false; });
   };
   const saveMove = () => {
     const s = move;
@@ -166,13 +185,15 @@ export function Pipeline({ who }: { who: Who }) {
     const locked = lockText(who.role, s.current, s.chosen as Step, s.preview);
     if (locked) return setMove({ ...s, err: locked });
     if (s.revision === undefined) return setMove({ ...s, err: "This job's revision is not known. Close this and reload the list." });
-    out.current = true;
-    setMove({ ...s, busy: true, err: "" });
-    const label = STEP_LABELS[s.chosen as Step];
-    api("POST", `/api/pipeline/${s.id}/move`, { step: s.chosen, revision: s.revision }).then(
-      () => done(`${s.job} moved to ${label}. Nothing was signed, paid, delivered or readied.`),
-      (e) => { setMove((x) => (x && x.id === s.id ? { ...x, busy: false, err: messageOf(e) } : x)); if (e instanceof ApiError && e.status === 409) list.reload(); },
-    ).finally(() => { out.current = false; });
+    sendMove(s, []);
+  };
+  /** Acknowledge one warning of the move. The request goes again once every warning the server named has been acknowledged. */
+  const acknowledgeMove = (fingerprint: string) => {
+    const s = move;
+    if (!s || out.current) return;
+    const acked = [...new Set([...s.acked, fingerprint])];
+    if (s.warnings.every((w) => w.acknowledged || acked.includes(w.fingerprint))) sendMove(s, acked);
+    else setMove({ ...s, acked });
   };
 
   // ---- K6, the reason dialog: Retire (a reason from the list) and Restore (words). Both send the job's own revision, read when the dialog opens.
@@ -203,13 +224,27 @@ export function Pipeline({ who }: { who: Who }) {
   };
 
   // ---- File an inquiry as a lead (POST /api/inquiries/:id/file): one press at a time; the lists are read again.
-  const fileInquiry = (id: string) => {
+  // A filed-again (dismissed) inquiry answers 409 acknowledge_required: the warnings show, and Acknowledge sends the same request again.
+  const fileInquiry = (id: string, acked: string[] = []) => {
     if (out.current) return;
     out.current = true;
-    api<{ project: { jobNumber?: string } }>("POST", `/api/inquiries/${id}/file`, {}).then(
-      (r) => { list.reload(); const n = r?.project?.jobNumber; say(n ? `Filed as ${n}.` : "Filed as a lead."); toast(n ? `Filed as ${n}.` : "Filed as a lead."); },
-      (e) => { say(messageOf(e)); toast(messageOf(e)); },
+    setFileWarn((x) => (x ? { ...x, busy: true } : x));
+    api<{ project: { jobNumber?: string } }>("POST", `/api/inquiries/${id}/file`, acked.length ? withAcknowledged({}, acked) : {}).then(
+      (r) => { setFileWarn(null); list.reload(); const n = r?.project?.jobNumber; say(n ? `Filed as ${n}.` : "Filed as a lead."); toast(n ? `Filed as ${n}.` : "Filed as a lead."); },
+      (e) => {
+        const w = acknowledgeRequired(e);
+        if (w) return setFileWarn({ id, warnings: w, acked, busy: false });
+        setFileWarn(null);
+        say(messageOf(e)); toast(messageOf(e));
+      },
     ).finally(() => { out.current = false; });
+  };
+  const acknowledgeFile = (fingerprint: string) => {
+    const f = fileWarn;
+    if (!f || out.current) return;
+    const acked = [...new Set([...f.acked, fingerprint])];
+    if (f.warnings.every((w) => w.acknowledged || acked.includes(w.fingerprint))) fileInquiry(f.id, acked);
+    else setFileWarn({ ...f, acked });
   };
 
   // ---- The board's drag. A drop opens the Move sheet with the column's step chosen (Lost & Dead opens Retire); nothing moves until the sheet's Move.
@@ -229,7 +264,7 @@ export function Pipeline({ who }: { who: Who }) {
   const v = useMemo(
     () => {
       const sheetBag = office.shp?.P23 && move
-        ? moveSheetBag({ job: move.job, role: who.role, current: move.current, chosen: move.chosen, preview: move.preview, previewFailed: move.failed, err: move.err, busy: move.busy, pick: (s) => setMove((x) => (x ? { ...x, chosen: s, err: "" } : x)), save: saveMove })
+        ? moveSheetBag({ job: move.job, role: who.role, current: move.current, chosen: move.chosen, preview: move.preview, previewFailed: move.failed, err: move.err, busy: move.busy, pick: (s) => setMove((x) => (x ? { ...x, chosen: s, err: "", warnings: [], acked: [] } : x)), save: saveMove })
         : office.shp?.K6 && reason
           ? reasonSheetBag({ kind: reason.kind, job: reason.job, list: reason.list, text: reason.text, err: reason.err, msg: reason.msg, busy: reason.busy, pick: (l) => setReason((x) => (x ? { ...x, list: l, err: {} } : x)), type: (t) => setReason((x) => (x ? { ...x, text: t.slice(0, 500), err: { ...x.err, text: undefined } } : x)), confirm: confirmReason })
           : {};
@@ -259,7 +294,7 @@ export function Pipeline({ who }: { who: Who }) {
             dragLeave: () => setDrag((d) => (d ? { ...d, over: "" } : d)),
             drop,
             dragEnd: () => setDrag(null),
-            file: (id) => fileInquiry(id),
+            file: (id) => { setFileWarn(null); fileInquiry(id); },
             rowMenu: (id, e) => {
               const r = (e.currentTarget as Element | null)?.getBoundingClientRect?.();
               setMenu(null);
@@ -283,6 +318,23 @@ export function Pipeline({ who }: { who: Who }) {
       {Page(v)}
       {PageAfter(v)}
       {/* The sheets are drawn outside <main>, as the sample frame draws them. Kit carries the shared icon symbols and the reason dialog. */}
+      {move && move.warnings.length && typeof document !== "undefined" ? createPortal(
+        // Top right, clear of the centred Move sheet: at the bottom it sat on the sheet's Cancel and Move buttons.
+        <div data-sh-words style={{ position: "fixed", right: 16, top: 16, zIndex: 1000, width: 340, maxWidth: "calc(100vw - 32px)", background: "#fff", borderRadius: 8, boxShadow: "0 8px 30px rgba(0,0,0,.25)", padding: 16 }}>
+          <AcknowledgeWarnings
+            warnings={move.warnings.filter((w) => !move.acked.includes(w.fingerprint))}
+            busy={move.busy}
+            onAcknowledge={acknowledgeMove}
+          />
+        </div>,
+        document.body,
+      ) : null}
+      {fileWarn && typeof document !== "undefined" ? createPortal(
+        <div data-sh-words style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 1000, width: 420, maxWidth: "92vw", background: "#fff", borderRadius: 8, boxShadow: "0 8px 30px rgba(0,0,0,.25)", padding: 16 }}>
+          <AcknowledgeWarnings warnings={fileWarn.warnings.filter((w) => !fileWarn.acked.includes(w.fingerprint))} busy={fileWarn.busy} onAcknowledge={acknowledgeFile} />
+        </div>,
+        document.body,
+      ) : null}
       {sheets && typeof document !== "undefined" ? createPortal(<div data-sh-words style={{ display: "contents" }}>{Kit(v)}{office.shp?.P23 ? Sheets(v) : null}</div>, document.body) : null}
     </div>
   );

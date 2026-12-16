@@ -42,3 +42,7 @@ When a warning is pending, `requireAcknowledged` throws and the route answers:
 Table `warning_ack` (migration 341): append-only, row-level security by company, audited. Any active member records their own press; `acknowledged_by` and `acknowledged_at` are set by the database, never by the caller. The job's History (`GET /projects/:id/history`) lists it as "Warning acknowledged" (Paperwork); the Owner or an Admin also reads the sentence: "Warning acknowledged: <text>". Other roles see the label without the sentence, because a sentence can name an amount.
 
 A job that has a warning acknowledgement cannot be deleted for good ("other records"), like any record that points at it.
+
+## Trigger twins (gates 3, migration 360)
+
+Some converted rules are also enforced by a database trigger. `warning_acknowledged(subject_table, subject_id, key)` (migration 360) is true when a `warning_ack` row of this company exists for that subject and key. The route records the press with `requireAcknowledged` before its write, in the same transaction, so a trigger that repeats the rule lets the write through when this returns true. The trigger reads only the key and the subject, not the fingerprint: the route asks again when the facts change. Carson, 2026-12-16: "Nothing for the owner should be blocked".

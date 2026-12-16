@@ -6,6 +6,7 @@ import { type Action, type Actor, can, HttpError } from "./authorize";
 import { type Handler, idParam, revision, staleOrMissing } from "./http";
 import { isUuid } from "./db";
 import { idempotency } from "./quotes";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 // A45 (plan 4.1): customers and the customer panel. A customer is a contact (migration 072: contact.id is the identity; no customer number
 // is defined anywhere). What a member sees is limited by role, by the server:
@@ -118,7 +119,7 @@ async function stateOf(c: pg.PoolClient, contactIds: string[]): Promise<{ signal
             case when bool_or(m.email is false) then false when bool_or(m.email) then true end as email
        from (select contact_id, bool_or(consent_call) filter (where kind = 'phone') as call, bool_or(consent_text) filter (where kind = 'phone') as text,
                     bool_or(consent_email) filter (where kind = 'email') as email
-               from contact_point where contact_id = any($1::uuid[]) group by contact_id) m`,
+               from contact_point where contact_id = any($1::uuid[]) and normalized <> '' group by contact_id) m`,
     [contactIds],
   );
   const r = rows[0]!;
@@ -247,7 +248,7 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     const ct = await readable(c, actor, idParam(req));
     const points = (
       await c.query<{ id: string; contact_id: string; kind: string; value: string; consent_call: boolean; consent_text: boolean; consent_email: boolean }>(
-        "select id, contact_id, kind, value, consent_call, consent_text, consent_email from contact_point where contact_id = any($1::uuid[]) order by created_at, id",
+        "select id, contact_id, kind, value, consent_call, consent_text, consent_email from contact_point where contact_id = any($1::uuid[]) and normalized <> '' order by created_at, id",
         [ct.members],
       )
     ).rows;
@@ -322,8 +323,21 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     if (typeof b.into !== "string" || !isUuid(b.into)) throw new HttpError(400, "invalid", "into is the id of the customer to merge into.");
     const aId = b.into.toLowerCase();
     if (aId === bId) throw new HttpError(409, "merge_self", "A customer is not merged into itself.");
-    // Lock both rows first, then read: a second statement sees what a merge that held these locks before us committed (a chain cannot form).
-    await c.query("select 1 from contact where id = any($1::uuid[]) order by id for update", [[bId, aId]]);
+    // Lock every row this merge reads or moves, in one statement in id order (so two merges cannot wait on each other): B, A, A's root (the survivor
+    // the pointer is written to) and the customers merged into B (they are re-pointed). Then read: a second statement sees what a merge that held
+    // these locks before us committed, so a chain cannot form. The set is read before it is locked; if it changed in between, lock the larger set.
+    const lockSet = async (): Promise<string[]> => {
+      const r = await c.query<{ id: string; merged_into: string | null }>("select id, merged_into from contact where id = any($1::uuid[]) or merged_into = $2", [[bId, aId], bId]);
+      return [...new Set(r.rows.flatMap((x) => [x.id, ...(x.id === aId && x.merged_into ? [x.merged_into] : [])]))];
+    };
+    let locked = new Set<string>();
+    for (let tries = 0; ; tries += 1) {
+      const ids = [...new Set([...locked, ...(await lockSet()), bId, aId])].sort();
+      await c.query("select 1 from contact where id = any($1::uuid[]) order by id for update", [ids]);
+      locked = new Set(ids);
+      if ((await lockSet()).every((x) => locked.has(x))) break;
+      if (tries >= 4) throw new HttpError(409, "busy", "Another change to these customers is in progress. Try again.");
+    }
     const { rows } = await c.query<{ id: string; merged_into: string | null; revision: number; has_merged: boolean }>(
       `select id, merged_into, revision, exists (select 1 from contact k where k.merged_into = contact.id) as has_merged
          from contact where id = any($1::uuid[])`,
@@ -332,31 +346,80 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     const B = rows.find((r) => r.id === bId);
     const A = rows.find((r) => r.id === aId);
     if (!B || !A) throw new HttpError(404, "not_found", "Not found.");
-    if (B.merged_into === aId) return { body: { id: bId, mergedInto: aId, revision: B.revision, replayed: true } };
-    if (B.merged_into !== null) throw new HttpError(409, "already_merged", "This customer is already merged into another; undo that first.");
-    if (A.merged_into !== null) throw new HttpError(409, "target_merged", "The customer to merge into is itself merged into another; merge into that one.");
-    if (B.has_merged) throw new HttpError(409, "has_merged", "Other customers are merged into this one; undo those first. A merge is never a chain.");
+    // A merge is never a chain: the survivor is the root of the target's own merge (a merged target stands for the customer it is merged into).
+    const target = A.merged_into ?? aId;
+    // A repeat is recognised by the state it made: B already points at the target it asked for, or at that target's root.
+    if (B.merged_into === aId || B.merged_into === target) return { body: { id: bId, mergedInto: B.merged_into, revision: B.revision, replayed: true } };
+    if (target === bId) throw new HttpError(409, "merge_self", "That customer is already merged into this one; a customer is not merged into itself.");
+    // Rules that used to refuse are warnings now (legal1): each is computed only when the rule is broken, and an Acknowledge lets the merge go on.
+    const subject = { table: "contact", id: bId, projectId: null };
+    const nameOf = async (ids: readonly string[]): Promise<string[]> => {
+      if (!ids.length) return [];
+      const r = await c.query<{ name: string }>("select name from contact where id = any($1::uuid[]) order by name, id", [ids]);
+      return r.rows.map((x) => x.name);
+    };
+    const warnings: Warning[] = [];
+    if (B.merged_into !== null) {
+      const [mine] = await nameOf([bId]);
+      const [was] = await nameOf([B.merged_into]);
+      const [to] = await nameOf([target]);
+      warnings.push({
+        key: "customer.already_merged",
+        text: `${mine} is already merged into ${was}. A merge is never a chain, so merging it again moves it from ${was} to ${to}.`,
+        values: { customer: bId, mergedInto: B.merged_into, target },
+      });
+    }
+    if (A.merged_into !== null) {
+      const [picked] = await nameOf([aId]);
+      const [root] = await nameOf([A.merged_into]);
+      warnings.push({
+        key: "customer.target_merged",
+        text: `${picked} is itself merged into ${root}. A merge is never a chain, so this customer is merged into ${root}, the root of that merge.`,
+        values: { target: aId, root: A.merged_into },
+      });
+    }
+    let held: string[] = [];
+    if (B.has_merged) {
+      held = (await c.query<{ id: string }>("select id from contact where merged_into = $1 order by id", [bId])).rows.map((x) => x.id);
+      const [mine] = await nameOf([bId]);
+      const names = await nameOf(held);
+      warnings.push({
+        key: "customer.has_merged",
+        text: `${names.join(", ")} ${names.length === 1 ? "is" : "are"} merged into ${mine}. A merge is never a chain, so ${names.length === 1 ? "it moves" : "they move"} to the customer ${mine} is merged into.`,
+        values: { customer: bId, merged: held, target },
+      });
+    }
     // W5: the merged customer would have two open jobs of one kind (work type, as DUP-1 reads it) on one property. Deleted jobs are retired, so never open.
-    const clash = await c.query<{ address_line: string | null; work_type: string }>(
-      `select pr.address_line, p1.work_type::text from project p1 join project p2 on p2.property_id = p1.property_id and p2.work_type = p1.work_type and p2.id <> p1.id
+    const clash = await c.query<{ address_line: string | null; work_type: string; a_number: number | null; b_number: number | null; a_id: string; b_id: string }>(
+      `select pr.address_line, p1.work_type::text, p1.job_number as a_number, p2.job_number as b_number, p1.id as a_id, p2.id as b_id
+         from project p1 join project p2 on p2.property_id = p1.property_id and p2.work_type = p1.work_type and p2.id <> p1.id
          join property pr on pr.id = p1.property_id
         where p1.status = 'open' and p2.status = 'open'
           and exists (select 1 from project_contact x where x.project_id = p1.id and x.contact_id in (select id from contact where id = $1 or merged_into = $1))
           and exists (select 1 from project_contact y where y.project_id = p2.id and y.contact_id in (select id from contact where id = $2 or merged_into = $2))
           and not exists (select 1 from project_contact z where z.project_id = p1.id and z.contact_id in (select id from contact where id = $2 or merged_into = $2))
-        limit 1`,
-      [bId, aId],
+        order by p1.id, p2.id limit 1`,
+      [bId, target],
     );
     if (clash.rows[0]) {
-      const where = clash.rows[0].address_line ?? "one property";
-      throw new HttpError(409, "open_job_conflict", `These two customers each have an open ${clash.rows[0].work_type.replace("_", " ")} job at ${where}. Merging them would leave two open jobs of one kind on that property. Close or retire one first.`);
+      const k = clash.rows[0];
+      const where = k.address_line ?? "one property";
+      const num = (n: number | null) => (n === null ? "a job with no number yet" : formatJobNumber(n));
+      warnings.push({
+        key: "customer.open_job_conflict",
+        text: `These two customers each have an open ${k.work_type.replace("_", " ")} job at ${where} (${num(k.a_number)} and ${num(k.b_number)}). Merging them leaves two open jobs of one kind on that property; both stay open.`,
+        values: { jobs: [k.a_id, k.b_id], workType: k.work_type },
+      });
     }
+    if (warnings.length) await requireAcknowledged(c, subject, warnings, b);
     const done = await c.query<{ revision: number; merged_at: Date }>(
       "update contact set merged_into = $2, merged_by = $3, merged_at = now() where id = $1 and revision = $4 returning revision, merged_at",
-      [bId, aId, actor.userId, rev],
+      [bId, target, actor.userId, rev],
     );
     if (!done.rows[0]) return staleOrMissing(c, "contact", bId);
-    return { body: { id: bId, mergedInto: aId, revision: done.rows[0].revision, mergedAt: done.rows[0].merged_at.toISOString() } };
+    // The customers merged into B move to the survivor in the same step, so no chain forms.
+    if (held.length) await c.query("update contact set merged_into = $2 where id = any($1::uuid[])", [held, target]);
+    return { body: { id: bId, mergedInto: target, revision: done.rows[0].revision, mergedAt: done.rows[0].merged_at.toISOString() } };
   }));
 
   // Undo: clear B's pointer, so B is its own customer again. Only B's one merge exists to undo (no chains), so it is always safe.

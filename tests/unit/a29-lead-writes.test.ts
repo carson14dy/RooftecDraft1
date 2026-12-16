@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { leadBag, NO_ACTIONS, NO_UI, type LeadHead, type MayV } from "../../app/pages/project/lead/bag";
 import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, refillFields, refusalAside, saveSheet, sheetBag, staleText, type Sheet } from "../../app/pages/project/lead/sheets";
+import { NO_VISIT, saveVisit } from "../../app/pages/project/lead/visit-sheet";
 import { wordKey } from "../../app/pages/project/lead/words";
 import * as W from "../../app/pages/project/lead/writes";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Lead";
@@ -136,6 +137,42 @@ describe("the contact log and the visit", () => {
       { method: "POST", path: "/api/appointments/a1/cancel", body: { revision: 2, reason: "they moved" } },
       { method: "POST", path: "/api/appointments/a1/reschedule", body: { revision: 2, startsAt: "2026-12-14T15:00:00.000Z" } },
     ]);
+  });
+});
+
+describe("a visit that arrived or was cancelled asks to be acknowledged, and is then sent again (Carson, 2026-12-16)", () => {
+  const WARN = { fingerprint: "fp-1", key: "appointment.change_after_arrival", text: "This visit was marked arrived, so it happened.", values: {}, acknowledged: null };
+  const asked = { status: 409, body: { error: "acknowledge_required", message: WARN.text, warnings: [WARN] } };
+  it("carries the warnings of a 409 acknowledge_required to the page for Cancel, Move and Mark arrived", async () => {
+    for (const run of [
+      (f: typeof fetch) => W.cancelVisit(f, owner, { id: "a1", revision: 2 }, "weather"),
+      (f: typeof fetch) => W.rescheduleVisit(f, owner, { id: "a1", revision: 2 }, { startsAt: "2026-12-14T15:00:00Z" }),
+      (f: typeof fetch) => W.markArrived(f, owner, { id: "a1", revision: 2 }),
+    ]) {
+      const r = await run(fake(asked).f);
+      expect(r).toMatchObject({ ok: false, status: 409, code: "acknowledge_required", warnings: [{ fingerprint: "fp-1" }] });
+      expect(W.isStale(r)).toBe(false);
+    }
+  });
+  it("sends the same request again with the fingerprints", async () => {
+    const { f, calls } = fake({ body: {} });
+    await W.cancelVisit(f, owner, { id: "a1", revision: 2 }, "weather", ["fp-1"]);
+    await W.rescheduleVisit(f, owner, { id: "a1", revision: 2 }, { startsAt: "2026-12-14T15:00:00Z" }, ["fp-1"]);
+    await W.markArrived(f, owner, { id: "a1" }, ["fp-2"]);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/appointments/a1/cancel", body: { revision: 2, reason: "weather", acknowledge: ["fp-1"] } },
+      { method: "POST", path: "/api/appointments/a1/reschedule", body: { revision: 2, startsAt: "2026-12-14T15:00:00.000Z", acknowledge: ["fp-1"] } },
+      { method: "POST", path: "/api/appointments/a1/arrived", body: { acknowledge: ["fp-2"] } },
+    ]);
+  });
+  it("the visit sheet answers `warnings` (not a refusal), then succeeds with the acknowledgement", async () => {
+    const h = { id: JOB, appointments: [{ id: "a1", starts_at: "2026-12-10T17:00:00.000Z", ends_at: null, state: "confirmed", rescheduled_from: null, cancel_reason: null, revision: 2, arrived_at: "2026-12-10T17:05:00.000Z" }] } as unknown as LeadHead;
+    const sheet = { ...NO_VISIT, mode: "cancel" as const, F: { when: "", reason: "weather" } };
+    const first = fake(asked);
+    expect(await saveVisit(sheet, h, first.f, owner, "America/Chicago")).toEqual({ kind: "warnings", warnings: [WARN] });
+    const done = fake({ body: {} });
+    expect(await saveVisit(sheet, h, done.f, owner, "America/Chicago", ["fp-1"])).toMatchObject({ kind: "ok" });
+    expect(done.calls[0]!.body).toEqual({ revision: 2, reason: "weather", acknowledge: ["fp-1"] });
   });
 });
 

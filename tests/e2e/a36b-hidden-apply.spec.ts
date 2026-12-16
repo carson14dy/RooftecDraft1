@@ -229,7 +229,8 @@ test("the General contractor records what the crew found, reads 'Scope change', 
     await expect(dlg.getByRole("checkbox", { name: /^Decking and repairs photo, taken / })).not.toBeChecked();
     await expect(dlg.getByRole("checkbox", { name: /^Inspection photo, taken / })).not.toBeChecked();
     await dlg.getByRole("button", { name: "Record" }).click();
-    await expect(dlg).toContainText("Choose at least one photo of it.");
+    // Carson, 2026-12-16: "Nothing for the owner should be blocked". No photo is a warning now: nothing is recorded until Record is pressed again.
+    await expect(dlg).toContainText("A hidden condition is normally reported with at least one photo of it, and this one has none.");
     await expect(page.getByText("What the crew found is recorded.", { exact: true })).toHaveCount(0);
     expect((await inspection()).current.known).toBe(false);
     await dlg.getByRole("checkbox", { name: /^Inspection photo, taken / }).check();

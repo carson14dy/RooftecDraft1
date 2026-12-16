@@ -1,0 +1,141 @@
+# Task record: gates 3, nothing the Owner does is blocked (everything but legal, documents and money)
+
+- **Task:** gates 3 lane of the coordinator, started 2026-12-16. Brief: [docs/briefs/gates3-owner-never-blocked.md](../briefs/gates3-owner-never-blocked.md). Tier L.
+- **Approval:** Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"; "I want that for the entire rooftec app as well. Nothing for the owner should be blocked". Carson, 2026-12-16 (relayed by the coordinator): "Keep the exceptions" (sign-in security stays; signed or accepted versions are never overwritten, an edit makes a new version in one step; a truly impossible action warns with what to add).
+- **Goal and files:** each stop below becomes a warning with Acknowledge, recorded in history, using legal 1's shared block. Files: the server routes, their database-trigger twins (new migrations in 360-369), and the screens listed below.
+- **Effort, wall clock, provider wait, user wait, cost:** not measured yet.
+
+## Status
+
+Inventory done (this file). Conversion waits for legal 1's shared "warn + Acknowledge" block, which is not on main or in an open pull request as of 2026-12-16. Pull requests follow by area.
+
+## How the inventory was made
+
+Four read-only sweeps by area (map, data and settings; measuring, photos and materials; schedule, production and closeout; deletes, lists and the UI). Then a mechanical check: every `HttpError(403|409|412|422|423, ...)` and `refuse(...)` in `server/` and `packages/` (480 sites), and every `raise exception ... errcode = 'RT409'` in `db/migrations/` (326 sites), compared against the sweeps. Rows that other lanes own (legal 1: legal; gates 2: documents and money) and rows kept by the exceptions are not listed below.
+
+Kept as they are, by the brief: sign-in security, tenancy and row-level security, 401, 404, a 403 that reaches only a role other than the Owner, concurrency checks (stale revision, idempotency key reused, "moved", a newer head), immutability of accepted or signed versions, unreadable input (a 400 for a bad value, a hash or size mismatch, a size limit), and the audit trail. Unclassified sites found by the mechanical check and how they are classed: `server/work-orders.ts:348` (`work_order_superseded`, concurrency, kept); `server/api.ts:301` (lien days, legal 1); `server/sample-job.ts:202` (`sample_needs_missoula`, says what to add, kept); `server/sample-job.ts:208` and `:229` (`sample_property_exists`, kept: the sample job is never made on a real property); `server/project-model.ts:158` (`not_uploaded`, impossible action, says what to do, kept).
+
+A resend with Acknowledge is not a reused idempotency key: each request hash is built from named fields, and a refused request rolls back before its key is stored.
+
+## The stops (106 rows)
+
+Treatment: **warn** = a warning with Acknowledge, then the action proceeds and the acknowledgement is recorded; **say what to add** = exception 3, an impossible action, whose warning names what to add (no proceed path); **store design first** = the warning needs a decision on what a derived quantity stores before it converts; **check** = read before converting, it may be a concurrency check (kept).
+
+| Where | Today | What it stops | Treatment |
+|---|---|---|---|
+| `app/pages/canvass/phone/values.ts:301` | UI "Not visited cannot be chosen once a door is recorded." | client-side refusal of "Not visited" after a door result | warn |
+| `app/pages/index/IndexPage.tsx:228` | blocked: "{id} cannot be deleted for good. {message}" | same as above, the message | warn; keep signed papers, payments and photos (Carson question) |
+| `app/pages/index/values.ts:453` | df.blocked -> pgDf.blocked, free:false, why: "{refusal}" | Delete-for-good dialog disabled when purge_refused | warn; keep signed papers, payments and photos (Carson question) |
+| `app/pages/maps/MapsPage.tsx:131` | "Changing a permit tag is not available yet. Nothing was saved." | permit tag change | warn |
+| `app/pages/pricebook/Pricebook.tsx:141` | toast "Nothing changes while you view as someone else." | pricebook controls while viewing as | leave the preview in one step, then do it |
+| `app/pages/pricebook/bag.ts:325` | comment: viewing-as and server `may` reasons | pricebook controls disabled reason | leave the preview in one step, then do it |
+| `app/pages/project/closeout/bag.ts:228` | UI off: paperwork tile "Generate the completion certificate and the warranty first." | paperwork button disabled until both docs and physical | warn |
+| `app/pages/project/closeout/bag.ts:340` | UI cbWhy "Record physical completion first. A callback starts once the work is done." | callback button disabled | warn |
+| `app/pages/project/lead/Lead.tsx:92` | "This sheet is not built yet. Nothing was changed." | Lead sheet placeholder | warn |
+| `app/pages/project/production/hc-save.ts:61` | UI "Add at least one photo of it first. The crew phone takes the photos of the job." | hidden-condition save blocked with no photo | warn |
+| `app/pages/project/production/permit-save.ts:123` | UI "A site review is not recorded for a cancelled install entry. Schedule the install again first." | UI-side refusal, mirrors production.ts:467 | warn |
+| `app/pages/settings/ProfileBlock.tsx:98` | UI "Phone and sign-in email cannot be changed here yet." | placeholder, no edit path | phone: warn; sign-in email kept |
+| `app/routes/project-studio-import.tsx:528` | button disabled={busy |  | warn |
+| `db/migrations 020_work_day.sql:41` | RT409 not_executed "work days are logged on an executed agreement" | DB backstop of work-day proposal:97 | warn |
+| `db/migrations/020_work_day.sql:44` | check_violation "a work day is between the executed day and today ... (CLK-1)" | logging a work day outside executed-to-today window | warn |
+| `db/migrations/029_production.sql:268` | RT409 schedule_moved site review on cancelled entry | backstop of production:467 | check: concurrency or rule |
+| `db/migrations/029_production.sql:343` | RT409 not_executed "a work order is written on an executed agreement" | writing a work order before execution | warn |
+| `db/migrations/029_production.sql:83` | check_violation reschedule_reason | DB backstop of production:281 | warn |
+| `db/migrations/029_production.sql:97` | RT409 crew_inactive | scheduling an inactive crew member | warn |
+| `db/migrations/030_materials_costs.sql:440` | raise reorder_exceeds_unfulfilled | DB twin of materials.ts:1131 | warn |
+| `db/migrations/030_materials_costs.sql:494` | raise over_fulfilled "delivered, wrong, shorted and cancelled units pass what was ordered" | blocks recording more units than ordered | warn; store design first |
+| `db/migrations/030_materials_costs.sql:497` | raise substitution_exceeds_wrong | blocks more substitutions than wrong units | warn; store design first |
+| `db/migrations/030_materials_costs.sql:500` | raise return_exceeds_delivered | blocks returning more than delivered/accepted | warn; store design first |
+| `db/migrations/031_readiness.sql:314,325,346` | RT409 not_ready:<line>:<code> | DB backstop of readiness:317 (same non-GATES2 lines) | warn |
+| `db/migrations/031_readiness.sql:349` | RT409 readiness_moved: work order or install entry missing | DB backstop of readiness:320 | check: concurrency or rule |
+| `db/migrations/032_closeout_callback.sql:343` | RT409 punch_open | DB backstop of closeout.ts punch_open | warn |
+| `db/migrations/032_closeout_callback.sql:368` | RT409 physical_missing | DB backstop of closeout physical_missing | warn |
+| `db/migrations/032_closeout_callback.sql:459` | RT409 physical_missing: the certificate waits for physical completion | DB backstop of closeout-documents:276 | warn |
+| `db/migrations/032_closeout_callback.sql:589` | RT409 callback_needs_completion | DB backstop of closeout.ts:458 | warn |
+| `db/migrations/076_inspection.sql:247` | raise hidden_photo_missing "a hidden condition is reported with at least one photo" | DB twin of inspection.ts:512 | warn |
+| `db/migrations/121_material_order_setting.sql:68` | raise fulfilment_decided "made as pick-up or delivery and keeps it" | blocks changing a decided fulfilment | warn |
+| `db/migrations/121_material_order_setting.sql:73` | raise fulfilment_locked "material was already delivered on this order" | blocks changing fulfilment after delivery | warn |
+| `db/migrations/122_material_order_setting_locks.sql:43` | raise fulfilment_decided (duplicate of 121:68) | same | warn |
+| `db/migrations/122_material_order_setting_locks.sql:46` | raise order_complete "everything on this order is delivered, so its supplier and pick-up or delivery stay" | blocks changing supplier/fulfilment on a complete order | warn |
+| `db/migrations/220_public_sources.sql:41` | raise "no public data source is named for this run's region and layer" | a refresh with no named source | say what to add (exception 3) |
+| `server/areas.ts:200` | helper inUse() 409 area_in_use "{n} records still carry this area, so it is kept." | DELETE of an area still used | warn |
+| `server/areas.ts:200 (inUse), 253/283` | 409 area_in_use on delete | deleting an area still carrying records | warn |
+| `server/areas.ts:244` | 409 area_in_use "N project(s) use this area, so its time zone and state stay as they are. Add a new area inste | changing an area's time zone/state while projects use it | warn |
+| `server/areas.ts:276` | 409 area_in_use "This is the default area. Make another area the default first." | deleting the default area | warn |
+| `server/areas.ts:276, 283` | 409 area_in_use "This is the default area. Make another area the default first." | retiring/deleting the default area | warn |
+| `server/areas.ts:283` | 409 area_in_use (race) same text | same as :276 | warn |
+| `server/canvass/routes.ts:341` | 400 dnk_reason_required "dnkReason is needed for Do not knock..." | marking Do not knock without a reason | warn |
+| `server/canvass/routes.ts:437` | 409 territory_retired "A retired territory stays as it was." | editing a retired territory | warn |
+| `server/city-data.ts:325` | 409 not_configured "The City's ${layer} layer address is not set" | starting a City refresh with no layer URL | say what to add (exception 3) |
+| `server/city-data.ts:331` | 409 not_configured "No area of this company names the region" | refresh of a region no area names | say what to add (exception 3) |
+| `server/city-routes.ts:364` | 409 not_configured "The ${runRegion} ${run.layer} source is not set." | resuming a refresh with no source | say what to add (exception 3) |
+| `server/city-routes.ts:55` | 409 no_region_box "This data region has no recorded box, so its permits cannot be placed." | placing permits for a region without a box | say what to add (exception 3) |
+| `server/closeout-documents.ts:276` | 409 physical_missing "Record physical completion first." | writing a closeout document before physical completion | warn |
+| `server/closeout-documents.ts:297` | 409 required_fields "Record the warranty facts first." | warranty document before warranty facts | warn |
+| `server/closeout.ts:224` | 409 missing_stage_photo | closeout with a stage that has no synced photo | warn |
+| `server/closeout.ts:237 refusal() physical_missing` | 409 "Physical completion is not recorded." | closing or paperwork before physical completion | warn |
+| `server/closeout.ts:237 refusal() punch_open` | 409 "An open punch item remains." | closeout with open punch items | warn |
+| `server/closeout.ts:458` | 409 callback_needs_completion | opening a callback before the original is physically complete | warn |
+| `server/customers.ts:336` | 409 already_merged "...undo that first." | merging an already merged customer | warn |
+| `server/customers.ts:337` | 409 target_merged | merge into a merged customer | warn |
+| `server/customers.ts:338` | 409 has_merged "Other customers are merged into this one; undo those first. A merge is never a chain." | merging a customer that absorbed others | warn |
+| `server/customers.ts:352` | 409 open_job_conflict "Merging them would leave two open jobs of one kind on that property." | merge that would create two open jobs of one kind | warn |
+| `server/index-delete.ts:169` | 409 purge_refused "This job stays on file: it has {reasons}." | delete for good when quotes, agreements, payments, photos, etc. exist | warn; keep signed papers, payments and photos (Carson question) |
+| `server/index-delete.ts:174` | 409 purge_refused fallback (23503, OTHER) | same as :169 for a key not in PURGE_REASONS | warn; keep signed papers, payments and photos (Carson question) |
+| `server/index-delete.ts:199` | 409 not_retired "Only a retired job can be deleted. Retire it first." | deleting a live job | warn |
+| `server/inquiries.ts:60` | 409 dismissed "This inquiry was dismissed." | filing a dismissed inquiry as a project | warn |
+| `server/inquiries.ts:85` | 409 closed "This inquiry is already filed or dismissed." | acting on a closed inquiry | warn |
+| `server/inspection.ts:512` | 400 invalid "photoIds is 1 to 20 photos of this job: a hidden condition is reported with a photo." | blocks a hidden condition without a photo | warn |
+| `server/lead-sources.ts:125` | 409 not_retirable "Other stays in the list..." | retiring the "Other" lead source | warn |
+| `server/map/watched.ts:188` | 409 not_watching "This address is not being watched." | stopping a watch that is not on | warn |
+| `server/materials.ts:1005` | 400 invalid "Choose a supplier or pick-up or delivery." | blocks saving an order with no supplier and no fulfilment | warn |
+| `server/materials.ts:1131` | 409 reorder_exceeds_unfulfilled "A reorder covers only units the supplier shorted or cancelled..." | blocks reordering more than shorted/cancelled units | warn |
+| `server/materials.ts:1276` | 400 invalid "Store 3192 is not used for orders (A3)." | blocks store 3192 as a store ref | warn |
+| `server/materials.ts:684` | 400 invalid "dated between the day the agreement was signed and today" | blocks an occurredOn date outside that span | warn |
+| `server/materials.ts:800` | 409 supplier_inactive "That supplier is not active." | blocks using an inactive supplier | warn |
+| `server/materials.ts:851` | 400 invalid "A return names its document (jobDocumentId)." | blocks a return without its document | warn |
+| `server/materials.ts:952` | 409 change_already_ordered "This change order already has its material order." | blocks a second order for one change order | warn |
+| `server/materials.ts:967` | 409 nothing_to_order "Nothing to order: the change adds no materials beyond what is already ordered" | blocks an empty order | warn |
+| `server/measurements.ts:651` | 400 invalid "A correction or retraction needs a reason." | blocks correction without reason | warn |
+| `server/measurements.ts:774` | 400 invalid same reason rule in batch | blocks batch correction without reason | warn |
+| `server/people.ts:179` | 403 owner_only "Rooftec is private to its Owner for now: adding companies is off." | adding a company, Owner included (owner-only mode) | kept (choice for Carson: owner-only mode) |
+| `server/pipeline.ts:196` | 422 move_refused reason=retired | moving a retired job | warn |
+| `server/production.ts:254` | 400 "A confirmed date records how it was confirmed (evidence...)" | confirming a schedule date with no confirmation note | warn |
+| `server/production.ts:281` | 400 reschedule reason required (move, cancel, return of cancelled entry) | moving or cancelling an install/schedule entry without a reason | warn |
+| `server/production.ts:394` | 400 '"No permit needed" needs a reason' | recording no-permit without a reason | warn |
+| `server/production.ts:467` | 409 schedule_cancelled "A site review is not recorded for a cancelled install entry" | recording a site review on a cancelled install | warn |
+| `server/projects.ts:222` | 400 invalid "That lead source is retired. Pick one that is in use." (internal=false) | new lead with a retired source | warn |
+| `server/projects.ts:222,228` | 400 "That lead source is retired." | a retired lead source for a new lead | warn |
+| `server/projects.ts:228` | 400 invalid same text | same, second branch | warn |
+| `server/projects.ts:234 and 508` | 400 "Every open Project needs accountable person, next action, due date" (nextActionProblems, packages/domain/ | saving an open Project without accountable/next action/due | warn |
+| `server/projects.ts:294` | 400 "A Property needs an address or a pin." | saving a Property with no address or pin | warn |
+| `server/projects.ts:526` | 400 "Marking a lead dead, or restoring it, needs a reason." | lead dead/restore without reason | warn |
+| `server/projects.ts:642` | 409 cancelled "A cancelled visit has no arrived time." | marking a cancelled visit arrived | warn |
+| `server/projects.ts:72` | 409 arrived "already happened ... cannot be cancelled or moved" | cancel/move of an arrived visit | warn |
+| `server/projects.ts:736` | 400 "cannot be cleared here. Enter a ten-digit US number" (phone/email) | clearing a contact phone or email on a lead | warn |
+| `server/projects.ts:750` | 409 no_contact "This lead has no customer on file to edit." | editing a lead's customer when none on file | say what to add (exception 3) |
+| `server/projects.ts:94` | 400 "accountable person must be an active member" | naming an inactive person (data validity) | warn |
+| `server/readiness.ts:317` | 409 not_ready (blocker line) | sign-off when any readiness line is not_ready (domain readiness.ts:108-200) | warn |
+| `server/readiness.ts:320` | 409 not_ready "the work order or install entry is missing" | sign-off with no work order or install entry | warn |
+| `server/review-request.ts:109` | 409 no_review_request | recording a review result with no request handed over | warn |
+| `server/review-request.ts:69` | 409 no_customer "The job has no customer to ask." | sending a review request with no customer | say what to add (exception 3) |
+| `server/storm/area-import.ts:129` | 409 no_region "This area has no data region yet, so there is nothing to import." | storm import for an area without a data region | say what to add (exception 3) |
+| `server/studio-intake.ts:348` | 400 invalid "Replacing a measurement needs a reason." | blocks replace without reason | warn |
+| `server/studio-intake.ts:427` | 409 would_double_count "Another section on this property already has a roof area" | blocks a second roof-area total on the property | warn; store design first |
+| `server/studio-intake.ts:440` | 409 already_measured "This is already measured: confirm with replace and a reason" | blocks confirming over an existing measurement | warn |
+| `server/tools/calendar.ts:694` | 409 declined "A declined request is not matched to a job." | matching a declined booking to a job | warn |
+| `server/tools/calendar.ts:705` | 409 booking_contact_missing | sending a booking reply with no booking contact set | say what to add (exception 3) |
+| `server/view-as.ts:50` | 403 view_as_read_only "{name}" | every write while the Owner previews another role (except /view-as, /auth/sign-out) | leave the preview in one step, then do it |
+| `server/work-day-proposals.ts:101` | 409 open_proposal | a second work-day proposal while one is open | warn |
+| `server/work-day-proposals.ts:211` | 409 not_executed (accept path) | accepting a proposal when no executed agreement | warn |
+| `server/work-day-proposals.ts:97` | 409 not_executed "Work days are logged on an executed agreement." | logs a work day before the agreement is executed | warn |
+
+## Choices made for Carson ("just do recommended")
+
+- **View as (`server/view-as.ts:50`).** Writes while previewing another role stay off, because a write would run under the previewed role's permissions. Instead the warning offers "Leave the preview and do this": one step ends the preview and repeats the action as the Owner. Recorded as a choice for Carson.
+- **Delete for good with linked records (`server/index-delete.ts:169`, `:174`).** Deleting a job for good cannot be undone. The warning lists every linked kind and count. With Acknowledge, the job's working records go, but signed papers, payments and photos stay kept, and the warning says so. Open question for Carson: should those go too?
+- **Owner-only mode (`server/people.ts:179`).** Adding another company or member stays off while Rooftec is private to the Owner (Carson, 2026-12-14). It is listed here as a choice, not as sign-in security.
+
+## Checks and defects, exit lines
+
+Not run yet (inventory only).

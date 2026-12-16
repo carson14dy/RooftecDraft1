@@ -9,7 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { exportBundleCommand } from "../../server/app";
 import { setSampleHouseDir } from "../../server/sample-job";
-import { syntheticFull } from "./quote-helpers";
+import { approvedProject, erecordsConsent, localDay, prepareAgreement, sendAgreementSms, signedPaper, uploadReturn } from "./agreement-helpers";
+import { paymentApiWorld } from "./payment-api-helpers";
+import { key, syntheticFull } from "./quote-helpers";
 import { createWorld, hasDatabase, type Member, runtimeOn, type World } from "./helpers";
 
 // Sample 7, part 1 (docs/briefs/sample7-export-bundle.md): the project bundle. The sample job is added through the app's own API (the folder house,
@@ -275,6 +277,94 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
       await w.pool.query("alter table photo enable trigger user");
     }
   }, 60_000);
+});
+
+describe.skipIf(!hasDatabase)("sample 7: a job signed with a returned file", () => {
+  let w: World;
+  let rt: Awaited<ReturnType<typeof runtimeOn>>;
+  const q = async (sql: string, params: unknown[] = []) => (await w.pool.query(sql, params)).rows;
+  beforeAll(async () => {
+    w = await paymentApiWorld("bundle-sig");
+    rt = await runtimeOn(w, { engineSettings: syntheticFull("bundle-sig"), ownerPool: w.pool });
+  }, 300_000);
+  afterAll(async () => {
+    await rt?.close();
+    await w?.close();
+  });
+
+  it("puts the returned signed file in signatures/ byte for byte, lists the signature, points the record at the file, and holds the agreement PDF in documents/", async () => {
+    const p = await approvedProject(w, false);
+    const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const paper = signedPaper("bundle-signed");
+    await erecordsConsent(w, p.owner, p.projectId, "sms");
+    await sendAgreementSms(w, { versionId: p.versionId, agreementId: agreement.id, contact: p.owner, linkExpiresOn: await localDay(w, 7) });
+    const up = await uploadReturn(w, agreement.id, paper);
+    expect([200, 201], JSON.stringify(up.body)).toContain(up.status);
+    const now = new Date().toISOString();
+    const signed = await w.request(w.ownerA, "POST", `/api/agreements/${agreement.id}/signatures`, {
+      idempotencyKey: key("signature"),
+      projectContactId: p.owner.projectContactId,
+      method: "pdf_returned",
+      returnedFileId: up.body.file.id,
+      signedAtStated: now,
+      noticeAcknowledgedAt: now,
+      contractSha256: agreement.hashes.contract,
+      noticeSha256: agreement.hashes.notice,
+    });
+    expect(signed.status, JSON.stringify(signed.body)).toBe(201);
+
+    const cookie = await rt.cookieFor(w.ownerA);
+    const res = await fetch(`${rt.baseURL}/api/bundles?project=${p.projectId}`, { method: "POST", headers: { origin: rt.baseURL, cookie } });
+    expect(res.status).toBe(200);
+    const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    const manifest = JSON.parse(Buffer.from(files["bundle.json"]!).toString("utf8"));
+    expect(manifest.choice).toEqual({ scope: "projects", projects: [p.projectId] });
+    expect(manifest.projects).toHaveLength(1);
+    const dir: string = manifest.projects[0].path;
+    const read = (path: string) => JSON.parse(Buffer.from(files[path]!).toString("utf8"));
+
+    // The database's own bytes of the returned file.
+    const rows = await q("select id, bytes, sha256 from agreement_return_file where agreement_id = $1", [agreement.id]);
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(Buffer.from(row.bytes).equals(paper)).toBe(true);
+
+    // The record's cell is a $file pointing into signatures/, and bundle.json lists that file with the same hash.
+    const project = read(`${dir}/project.json`);
+    const record = project.records.agreement_return_file.find((r: { id: string }) => r.id === row.id);
+    expect(record.bytes).toEqual({ $file: expect.stringMatching(/^signatures\/agreement_return_file-.+/), sha256: sha(paper), bytes: paper.length });
+    const filePath = `${dir}/${record.bytes.$file}`;
+    expect(Buffer.from(files[filePath]!).equals(Buffer.from(row.bytes))).toBe(true);
+    const listed = manifest.files.find((f: { path: string }) => f.path === filePath);
+    expect(listed).toMatchObject({ sha256: sha(paper), bytes: paper.length });
+    expect(Object.keys(files).filter((f) => f.startsWith(`${dir}/signatures/agreement_return_file-`))).toEqual([filePath]);
+
+    // signatures.json lists the agreement_signature row, as in the database.
+    const sig = read(`${dir}/signatures/signatures.json`);
+    const dbSigs = await q("select id, method from agreement_signature where agreement_id = $1", [agreement.id]);
+    expect(dbSigs).toHaveLength(1);
+    expect(sig.agreement_signature.map((s: { id: string }) => s.id)).toEqual(dbSigs.map((s) => s.id));
+    expect(sig.agreement_signature[0]).toMatchObject({ method: "pdf_returned", returned_file_id: row.id });
+    expect(sig.agreement_return_file.map((r: { id: string }) => r.id)).toEqual([row.id]);
+
+    // documents/ holds the agreement PDF the Documents list shows the Owner, as the app serves it.
+    const list = await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/documents`);
+    expect(list.status, JSON.stringify(list.body)).toBe(200);
+    const shown = (list.body.documents as Array<{ id: string; kind: string }>).filter((d) => d.kind === "agreement");
+    expect(shown.length).toBeGreaterThan(0);
+    const docs = read(`${dir}/documents/documents.json`).documents as Array<{ id: string; kind: string; file: string; sha256: string; bytes: number }>;
+    const contract = docs.filter((d) => d.kind === "agreement");
+    expect(contract.map((d) => d.id).sort()).toEqual(shown.map((d) => d.id).sort());
+    const stored = (await q("select pdf, sha256 from agreement_document where agreement_id = $1 and kind = 'contract'", [agreement.id]))[0];
+    for (const d of contract) {
+      expect(d.file).toMatch(/\.pdf$/);
+      expect(Buffer.from(files[`${dir}/${d.file}`]!).equals(Buffer.from(stored.pdf))).toBe(true);
+      expect(d.sha256).toBe(stored.sha256);
+      expect(sha(files[`${dir}/${d.file}`]!)).toBe(d.sha256);
+    }
+    for (const f of manifest.files) expect(sha(files[f.path]!), f.path).toBe(f.sha256);
+    expect(manifest.changedSinceUpload).toEqual([]);
+  }, 120_000);
 });
 
 describe.skipIf(!hasDatabase)("sample 7: the project bundle of the whole sample court", () => {

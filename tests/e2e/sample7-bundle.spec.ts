@@ -36,16 +36,46 @@ test("the Owner downloads the project bundle; Crew does not see the control", as
   const crewToken = (await invited.json()).setPasswordToken;
   expect((await api.post("/api/auth/reset-password", { data: { token: crewToken, newPassword: crew.password }, headers: { origin: base, ...client(3) } })).ok()).toBe(true);
 
-  // The control is below the board; the button downloads a zip holding bundle.json.
+  // One real (not sample) job, made through the API as the Owner.
+  const made = await context.request.post("/api/projects", {
+    data: {
+      idempotencyKey: randomUUID(),
+      workType: "replacement",
+      leadSource: "referral",
+      nextAction: "Inspect",
+      nextActionDue: "2026-12-20",
+      contact: { name: "Bundle Test Contact" },
+      property: { addressLine: "7 Bundle Test Ave", city: "Sioux Falls", lat: 43.55, lng: -96.74, locationSource: "manual_pin" },
+    },
+    headers: { origin: base },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const job = (await made.json()).project as { id: string; job_number: number };
+
+  const bundle = async () => {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("project-bundle-download").click()]);
+    expect(download.suggestedFilename()).toMatch(/\.zip$/);
+    return unzipSync(new Uint8Array(readFileSync(await download.path())));
+  };
+  const manifestOf = (files: Record<string, Uint8Array>) => JSON.parse(new TextDecoder().decode(files["bundle.json"]));
+
+  // The control is below the board; the default choice is the sample jobs, so this real job is not in it.
   await page.goto("/settings");
   await expect(page.getByTestId("settings-project-bundle")).toBeVisible();
   await expect(page.getByTestId("project-bundle-scope")).toHaveValue("sample");
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("project-bundle-download").click()]);
-  expect(download.suggestedFilename()).toMatch(/\.zip$/);
-  const path = await download.path();
-  const files = unzipSync(new Uint8Array(readFileSync(path)));
-  expect(Object.keys(files)).toContain("bundle.json");
-  expect(JSON.parse(new TextDecoder().decode(files["bundle.json"])).format).toBe("rooftec-bundle/1");
+  const sampleFiles = await bundle();
+  expect(manifestOf(sampleFiles)).toMatchObject({ format: "rooftec-bundle/1", choice: { scope: "sample" }, projects: [] });
+
+  // "All jobs" holds the job: bundle.json names it and its project.json is in the zip.
+  await page.getByTestId("project-bundle-scope").selectOption("all");
+  const files = await bundle();
+  const manifest = manifestOf(files);
+  expect(manifest.format).toBe("rooftec-bundle/1");
+  expect(manifest.choice).toEqual({ scope: "all" });
+  expect(manifest.projects).toHaveLength(1);
+  expect(manifest.projects[0]).toMatchObject({ projectId: job.id, jobNumber: `P-${job.job_number}`, path: `projects/P-${job.job_number}` });
+  expect(Object.keys(files)).toContain(`projects/P-${job.job_number}/project.json`);
+  expect(JSON.parse(new TextDecoder().decode(files[`projects/P-${job.job_number}/project.json`]))).toMatchObject({ format: "rooftec-project/1", projectId: job.id });
 
   // Crew does not see it.
   const crewContext = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 } });

@@ -255,7 +255,8 @@ describe.skipIf(!hasDatabase)("A41: the watched ring and the storm-day notice", 
     const id = (await w.pool.query<{ id: string }>("select id from watched_address where property_id = $1", [smallA])).rows[0]!.id;
     const stopped = await w.request(w.ownerA, "POST", `/api/maps/watched/${id}/stop`, { reason: "Customer moved" });
     expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
-    expect((await w.request(w.ownerA, "POST", `/api/maps/watched/${id}/stop`, {})).status).toBe(409);
+    const again = await w.request(w.ownerA, "POST", `/api/maps/watched/${id}/stop`, {});
+    expect([again.status, again.body]).toEqual([200, { id, watching: false }]);
     expect((await ring(w.ownerA, DAY)).addresses.map((a) => a.propertyId)).not.toContain(smallA);
     expect((await watch(w.ownerA, smallA)).status).toBe(201);
     expect((await ring(w.ownerA, DAY)).addresses.map((a) => a.propertyId)).toContain(smallA);
@@ -340,6 +341,7 @@ describe.skipIf(!hasDatabase)("A41: the watched ring and the storm-day notice", 
     try {
       await c.query("begin");
       await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query("select set_config('rooftec_sample.company', $1, true)", [w.companyA]);
       await c.query(
         `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary, office)
          values ('us-sd-sioux-falls', 'spc_daily', 'spc_daily:a41:sample-storm', 'hail', $1, 1.75, 'in', st_setsrid(st_makepoint($2, $3), 4326)::geography, true, 'FSD')`,

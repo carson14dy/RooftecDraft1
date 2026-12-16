@@ -151,14 +151,16 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
     expect(propertyId).toBeTruthy();
   });
 
-  it("refuses to delete the default and an area that carries a record; counts show it; an unused area goes", async () => {
+  it("warns before deleting the default or an area that carries a record, and writes nothing; counts show it; an unused area goes", async () => {
     const del = (id: string, m: Member = w.ownerA) => w.request(m, "DELETE", `/api/areas/${id}`);
-    const def = await del(second.id);
-    expect(def.status).toBe(409);
-    expect(def.body.error).toBe("area_in_use");
+    const def = await del(second.id); // the default, holding a job
+    expect([def.status, def.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(def.body.warnings.map((x: any) => x.key)).toEqual(["area.delete_default", "area.delete_moves_records"]);
     const used = await del(first.id); // holds the first project and its property
-    expect(used.status).toBe(409);
-    expect(used.body.error).toBe("area_in_use");
+    expect([used.status, used.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(used.body.warnings.map((x: any) => x.key)).toEqual(["area.delete_moves_records"]);
+    expect(used.body.warnings[0].values.counts).toMatchObject({ property: expect.any(Number), project: expect.any(Number) });
+    expect((await get(w.ownerA, "/api/areas")).body.areas.map((a: any) => a.id)).toEqual(expect.arrayContaining([first.id, second.id]));
     const counts = (await get(w.ownerA, "/api/areas")).body.areas.find((a: any) => a.id === first.id).rowCount;
     expect(counts).toBeGreaterThanOrEqual(2);
     for (const m of [pm, w.estimatorA, gc, w.crewA]) expect((await del(first.id, m)).status, m.email).toBe(403);
@@ -177,9 +179,9 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
     await w.pool.query("update property set area_id = $2 where id = $1", [propertyId, spare.id]);
     // ON DELETE RESTRICT: PostgreSQL 18 reports restrict_violation (23001), earlier versions foreign_key_violation (23503).
     await expect(w.pool.query("delete from area where id = $1", [spare.id])).rejects.toMatchObject({ code: expect.stringMatching(/^23(001|503)$/) });
+    // The count sees the property, so the delete warns before it moves it (the database key stays as the backstop above).
     const r = await w.request(w.ownerA, "DELETE", `/api/areas/${spare.id}`);
-    expect(r.status).toBe(409);
-    expect(r.body.error).toBe("area_in_use");
+    expect([r.status, r.body.error]).toEqual([409, "acknowledge_required"]);
   });
 
   it("a delete racing a change of default never leaves the company without a default", async () => {
@@ -201,7 +203,7 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
     expect(await defaults()).toEqual([keep]);
   });
 
-  it("refuses a new time zone or state while a project uses the area; the name, centre, zoom and box stay editable", async () => {
+  it("warns about a new time zone or state while a project uses the area, and writes nothing; the name, centre, zoom and box stay editable", async () => {
     const fresh = async (id: string) => (await get(w.ownerA, "/api/areas")).body.areas.find((a: any) => a.id === id);
     const patch = async (id: string, change: Record<string, unknown>) => w.request(w.ownerA, "PATCH", `/api/areas/${id}`, { revision: (await fresh(id)).revision, ...change });
     // `first` (Missoula) carries the first project.
@@ -209,8 +211,9 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
     for (const change of [{ timeZone: "America/Boise" }, { state: "WY" }, { timeZone: "America/Boise", state: "WY" }]) {
       const r = await patch(first.id, change);
       expect(r.status, JSON.stringify(change)).toBe(409);
-      expect(r.body.error).toBe("area_in_use");
-      expect(JSON.stringify(r.body)).toMatch(/time zone and state/);
+      expect(r.body.error).toBe("acknowledge_required");
+      expect(r.body.warnings[0].key).toBe("area.zone_change_moves_job_days");
+      expect(JSON.stringify(r.body)).toMatch(/time zone/);
     }
     const before = await fresh(first.id);
     expect(before).toMatchObject({ state: "MT", timeZone: "America/Denver" });

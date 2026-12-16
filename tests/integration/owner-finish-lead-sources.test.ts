@@ -120,13 +120,18 @@ describe.skipIf(!hasDatabase)("Owner finish: lead sources", () => {
     expect((await w.pool.query("select retired_at, retired_by from company_lead_source where key = 'yard_sign' and company_id = $1", [w.companyA])).rows[0]).toEqual({ retired_at: null, retired_by: null });
     // A restore of a source nobody changed is no change.
     expect((await patch("phone_call", { retired: false, revision: 1 })).body.unchanged).toBe(true);
+    // Retiring Other warns (it is where a lead with no named source goes) and goes through once acknowledged (Carson, 2026-12-16).
     const other = await patch("other", { retired: true, revision: 1 });
-    expect([other.status, other.body.error]).toEqual([409, "not_retirable"]);
+    expect([other.status, other.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(other.body.warnings.map((x: { key: string }) => x.key)).toEqual(["lead_source.retire_other"]);
+    expect((await w.pool.query("select retired_at from company_lead_source where key = 'other' and company_id = $1", [w.companyA])).rows).toEqual([{ retired_at: null }]);
     expect((await patch("other", { label: "Something else", revision: 1 })).status).toBe(200);
     expect((await patch("other", { label: "Other", revision: 2 })).status).toBe(200);
     expect(await auditRows("yard_sign")).toEqual(["insert", "update", "update"]);
-    // The database holds the same lines.
-    await expect(w.pool.query("update company_lead_source set retired_at = now() where key = 'other'")).rejects.toThrow();
+    // The database no longer holds that line (migration 362): the owner's own update passes (and is put back, for the tests after this one).
+    await w.pool.query("update company_lead_source set retired_at = now(), retired_by = $1 where key = 'other' and company_id = $2", [w.ownerA.userId, w.companyA]);
+    expect((await w.pool.query("select retired_at is not null as r from company_lead_source where key = 'other' and company_id = $1", [w.companyA])).rows).toEqual([{ r: true }]);
+    await w.pool.query("update company_lead_source set retired_at = null, retired_by = null where key = 'other' and company_id = $1", [w.companyA]);
   });
 
   it("is the Owner's or an Admin's alone: other roles read the list and are refused every write", async () => {

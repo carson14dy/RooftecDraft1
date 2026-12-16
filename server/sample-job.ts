@@ -10,7 +10,7 @@ import type pg from "pg";
 import { HttpError } from "./authorize";
 import { insertStructures, type StructureRow } from "./buildings/import";
 import { MISSOULA_REGION } from "./public-sources";
-import { culdesacFront, culdesacLots, culdesacStudio, type CuldesacLot } from "./sample-culdesac-files";
+import { culdesacFront, culdesacLots, culdesacRigList, culdesacRigPhoto, culdesacStudio, type CuldesacLot } from "./sample-culdesac-files";
 import { CITY, footprintOf, LOT_STAGES, lotAddress, lotAddressLine, lotPerson, lotSourceId, MAIN_LOT, photoIdFor, scenePoint, type LotStage } from "./sample-culdesac-layout";
 import { bundledSampleHouse } from "./sample-house-files";
 import type { BlobStore } from "./blob";
@@ -251,6 +251,7 @@ interface LotInfo {
   addressLine: string;
   point: { lat: number; lng: number };
   rows: StructureRow;
+  rig: ReturnType<typeof culdesacRigList>;
 }
 function lotInfo(l: CuldesacLot, companyId: string): LotInfo {
   const point = scenePoint(l.sceneMetres.x, l.sceneMetres.y);
@@ -262,6 +263,7 @@ function lotInfo(l: CuldesacLot, companyId: string): LotInfo {
     roofColour: l.roofColour,
     builtAbout: l.builtAbout,
     addressLine: lotAddressLine(l.lot),
+    rig: culdesacRigList(l),
     point,
     rows: {
       sourceId: lotSourceId(l.lot, companyId), buildId: null, occupancy: "Residential", primaryUse: "Single Family Dwelling", secondaryUse: null, sqFeet: fp.areaSqft,
@@ -567,6 +569,31 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
     await uploadPhoto(request, lead.projectId, sectionId, "front.jpg", bytes, "before_work", new Date(SAMPLE_FIRST_VISIT), photoIdFor(lead.projectId, `lot-${info.lot}/front.jpg`));
     return "added 1";
   });
+  // The lot's rig photos (sample 1's eight per home), each in its manifest stage through the same upload. An unknown stage or a missing file is held and
+  // the rest still go in; an upload that breaks is a failed step, and a second Add redoes only what is missing (the photo ids are fixed, so a photo already
+  // synced is not sent again).
+  if (info.rig.length > 0) {
+    await attemptTo(steps, "rig_photos", async () => {
+      let n = 0;
+      const held: string[] = [];
+      for (const r of info.rig) {
+        if (!PHOTO_STAGES_ACCEPTED.includes(r.stage as UploadStage)) {
+          held.push(`${r.shot || r.file}_unknown_stage`);
+          continue;
+        }
+        const bytes = await culdesacRigPhoto(r.file);
+        if (bytes === null) {
+          held.push(`${r.shot || r.file}_file_missing`);
+          continue;
+        }
+        const capturedAt = new Date(Date.parse(SAMPLE_FIRST_VISIT) + (r.captureDay ?? 0) * 86_400_000);
+        await uploadPhoto(request, lead.projectId, sectionId, r.file, bytes, r.stage as UploadStage, capturedAt, photoIdFor(lead.projectId, `lot-${info.lot}/${r.file}`));
+        n++;
+      }
+      if (held.length > 0) throw new Held("held", `${held.join(",")}${n > 0 ? `; added ${n}` : ""}`);
+      return `added ${n}`;
+    });
+  }
   await markerNote(request, steps, lead.projectId, keyBase, `Sample: a made-up home on Sample Court (${person.name}, ${person.phone}), shown at the stage "${STAGE_WORDS[stage]}". Remove it from Settings when you are done.`);
 }
 

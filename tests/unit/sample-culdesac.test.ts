@@ -126,3 +126,18 @@ describe("the bundled cul-de-sac", () => {
     expect(await culdesacFront(99)).toBeNull();
   });
 });
+
+describe("rig photos", () => {
+  it("lists eight rig photos per lot, each in an upload stage the app has, and loads their bytes on request", async () => {
+    const { UPLOAD_STAGES } = await import("@rooftec/domain");
+    const { culdesacRigList, culdesacRigPhoto } = await import("../../server/sample-culdesac-files");
+    for (const l of culdesacLots()) {
+      const rig = culdesacRigList(l);
+      expect(rig, `lot ${l.lot}`).toHaveLength(8);
+      for (const r of rig) expect(Object.hasOwn(UPLOAD_STAGES, r.stage), `${r.file} ${r.stage}`).toBe(true);
+    }
+    const first = culdesacRigList(culdesacLots()[3]!)[0]!;
+    expect((await culdesacRigPhoto(first.file))!.length).toBeGreaterThan(1000);
+    expect(await culdesacRigPhoto("lot-99/photos/none.jpg")).toBeNull();
+  });
+});

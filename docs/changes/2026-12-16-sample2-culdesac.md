@@ -43,7 +43,7 @@ Carson, 2026-12-15 (through the coordinator): "i want you to create an entire cu
 - **Each company has its own sample buildings and storm (migration 311).** `building_index` and `storm_report` gain `sample_company_id` (set at insert from `rooftec_sample.company`, forced, never changed; a sample row with no company is refused RT409 `sample_company_missing`; a real row has none). 310's company-less sample storm rows are deleted by 311 (nothing references them; the next Add makes them again). Add keys each lot's building source id and the storm key by company; `GET /api/sample-job` computes `present` and `complete` from the caller's company and returns `companyId`; `sample_purge()` takes only the caller's rows. Readers show a company the real rows and its own sample rows only (`server/sample-scope.ts`): building tiles, list, detail and source counts, canvass selection, dots, territories, export, assign and events, walk list, drawer, watched ring, storm reports, days and history, and lead-on-building.
 
 ### Waiting
-- **Rig photos:** sample 1's eight rig photos per home (#295) get attached once they are on main.
+- **Rig photos:** each neighbour job (lots 4, 5, 6, 8, 9, 10, 12) gets its 8 rig photos by their manifest stage (all `inspection` today) through the real photo upload, beside its front photo as before_work; the files are a lazy glob, and a re-run uploads nothing twice.
 
 ### Checks
 - `npm run typecheck`: clean.

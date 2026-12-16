@@ -237,7 +237,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     const gone = await api(owner(), "DELETE", "/api/sample-job");
     expect(gone.status, JSON.stringify(gone.body)).toBe(200);
     expect(gone.body.status).toBe("removed");
-    expect(gone.body.files).toMatchObject({ deleted: 69, kept: 1, failed: [] }); // 57 renders of the main job, the seven front photos of the neighbours with a job and the five studio files of the neighbours with measurements
+    expect(gone.body.files).toMatchObject({ deleted: 125, kept: 1, failed: [] }); // 57 renders of the main job, the seven front photos and 56 rig photos (8 each) of the neighbours with a job and the five studio files of the neighbours with measurements
     for (const k of photoKeys) expect(existsSync(join(w.blobDir, k))).toBe(false);
     expect(existsSync(join(w.blobDir, sharedKey))).toBe(true);
     const after = await snapshot();
@@ -307,7 +307,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect((await q("select blob_key from job_document where project_id = $1", [realMissoula.projectId]))[0].blob_key).toBe(photo.blob_key);
     const gone = await api(owner(), "DELETE", "/api/sample-job");
     expect(gone.status, JSON.stringify(gone.body)).toBe(200);
-    expect(gone.body.files).toMatchObject({ deleted: 68, failed: [] });
+    expect(gone.body.files).toMatchObject({ deleted: 124, failed: [] });
     expect(gone.body.files.kept).toBeGreaterThanOrEqual(1);
     expect(existsSync(join(w.blobDir, photo.blob_key))).toBe(true);
   }, 120_000);
@@ -466,7 +466,11 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     // Each lot with a job has its front photo as before_work (the main job's own photos come from its house).
     for (const address of ["104 Sample Ct", "105 Sample Ct", "106 Sample Ct", "108 Sample Ct", "109 Sample Ct", "110 Sample Ct", "112 Sample Ct"]) {
       const photos = await q("select ph.stage, ph.state from photo ph join project p on p.id = ph.project_id join property pr on pr.id = p.property_id where pr.address_line = $1", [address]);
-      expect(photos, address).toEqual([{ stage: "before_work", state: "synced" }]);
+      expect(photos.filter((x) => x.stage === "before_work"), address).toEqual([{ stage: "before_work", state: "synced" }]);
+      // the eight rig photos, each in its manifest stage (all "inspection" today)
+      expect(photos.filter((x) => x.stage === "inspection"), address).toHaveLength(8);
+      expect(photos, address).toHaveLength(9);
+      expect(photos.every((x) => x.state === "synced"), address).toBe(true);
     }
     // Nothing sends: no delivery, no notification, no signed link.
     expect((await q("select count(*)::int as n from delivery"))[0].n).toBe(0);
@@ -524,7 +528,7 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     expect(lots.filter((l) => l.steps.length === 1 && l.steps[0]!.result === "present").length).toBeGreaterThanOrEqual(6);
     expect((await q("select count(*)::int as n from building_index where sample"))[0].n).toBe(12);
     expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(8);
-    expect((await q("select count(*)::int as n from photo ph join project p on p.id = ph.project_id where p.id = $1", [lot8]))[0].n).toBe(1);
+    expect((await q("select count(*)::int as n from photo ph join project p on p.id = ph.project_id where p.id = $1", [lot8]))[0].n).toBe(9);
     expect(differing(before, await snapshot())).not.toContain("project");
     expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
   }, 240_000);
@@ -571,9 +575,10 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     expect(again.body.failedSteps).toBeUndefined();
     const lot4 = (again.body.lots as Lot[]).find((l) => l.lot === 4)!;
     expect(lot4.steps.find((s) => s.step === "photos")).toEqual({ step: "photos", result: "added 1" });
+    expect(lot4.steps.find((s) => s.step === "rig_photos")).toEqual({ step: "rig_photos", result: "added 8" });
     expect(lot4.steps.find((s) => s.step === "note")).toEqual({ step: "note", result: "added" });
     expect((await api("GET", "/api/sample-job")).body.lots.find((l: { lot: number }) => l.lot === 4).complete).toBe(true);
-    expect((await q("select count(*)::int as n from photo ph join project p on p.id = ph.project_id join property pr on pr.id = p.property_id where pr.address_line = '104 Sample Ct'"))[0].n).toBe(1);
+    expect((await q("select count(*)::int as n from photo ph join project p on p.id = ph.project_id join property pr on pr.id = p.property_id where pr.address_line = '104 Sample Ct'"))[0].n).toBe(9);
     expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
   }, 240_000);
 });

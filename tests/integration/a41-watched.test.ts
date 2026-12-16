@@ -341,6 +341,7 @@ describe.skipIf(!hasDatabase)("A41: the watched ring and the storm-day notice", 
     try {
       await c.query("begin");
       await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query("select set_config('rooftec_sample.company', $1, true)", [w.companyA]);
       await c.query(
         `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary, office)
          values ('us-sd-sioux-falls', 'spc_daily', 'spc_daily:a41:sample-storm', 'hail', $1, 1.75, 'in', st_setsrid(st_makepoint($2, $3), 4326)::geography, true, 'FSD')`,

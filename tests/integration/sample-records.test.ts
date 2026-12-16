@@ -75,6 +75,7 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
     try {
       await c.query("begin");
       if (sample) await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      if (sample) await c.query("select set_config('rooftec_sample.company', $1, true)", [A()]); // migration 311: a sample storm names its company
       const r = await fn(c);
       await c.query("commit");
       return r;
@@ -383,6 +384,11 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
         )
       ).rows[0].id,
     );
+    // Migration 311: a project on a sample property inherits the tag, so the real job is staged by turning the tag off with its guard off.
+    expect(await flag("project", realOnSample)).toBe(true);
+    await w.pool.query("alter table project disable trigger project_sample_fixed");
+    await w.pool.query("update project set sample = false where id = $1", [realOnSample]);
+    await w.pool.query("alter table project enable trigger project_sample_fixed");
     const e = await codeOf(asApp((c) => c.query("select sample_purge()")));
     expect([e?.code, e?.message.startsWith("sample_purge_refused: ")]).toEqual(["RT409", true]);
     expect(e?.message).toMatch(/^sample_purge_refused: A real job \(job \d+\) is on the sample property; delete or move it first\.$/);

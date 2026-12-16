@@ -8,6 +8,7 @@ const RADAR = radarWords(null);
 import { regionFor } from "../area-region";
 import { type Action, HttpError } from "../authorize";
 import type { Handler } from "../http";
+import { sampleVisible } from "../sample-scope";
 import { SERVICE_AREA } from "./import";
 
 /**
@@ -83,7 +84,7 @@ export function registerStormRoutes(api: express.Router, route: Route): void {
          and ${REPORT_DAY} between $5::date and $6::date
          and kind = any($7)
          and ($8::numeric is null or kind <> 'hail' or magnitude >= $8)
-         and region_key = $9::text
+         and region_key = $9::text and ${sampleVisible("storm_report")}
          and ${notSuperseded("$9")}
        order by occurred_at desc limit 5000`,
       [box.west, box.south, box.east, box.north, from, to, kinds, minHail, region],
@@ -105,7 +106,7 @@ export function registerStormRoutes(api: express.Router, route: Route): void {
                 count(*) filter (where kind = 'tornado')::int as tornado,
                 max(magnitude) filter (where kind = 'hail')::float8 as "largestHail"
          from storm_report where ${REPORT_DAY} between $1::date and $2::date
-           and location && st_makeenvelope($3, $4, $5, $6, 4326)::geography and region_key = $7::text and ${notSuperseded("$7")} group by 1),
+           and location && st_makeenvelope($3, $4, $5, $6, 4326)::geography and region_key = $7::text and ${sampleVisible("storm_report")} and ${notSuperseded("$7")} group by 1),
        g as (
          select ${GRID_DAY} as day, valid_at, round(max_mm::numeric, 1)::float8 as max_mm
          from storm_grid where region_key = $7::text and ${GRID_DAY} between $1::date and $2::date)
@@ -163,7 +164,7 @@ export function registerStormRoutes(api: express.Router, route: Route): void {
               to_char(${REPORT_DAY}, 'YYYY-MM-DD') as "stormDay"
        from storm_report
        where st_dwithin(location, $1::geography, $2) and ${REPORT_DAY} >= $3::date
-         and region_key = $4::text and ${notSuperseded("$4")}
+         and region_key = $4::text and ${sampleVisible("storm_report")} and ${notSuperseded("$4")}
        order by occurred_at desc limit 500`,
       [point, km * 1000, from, region],
     );

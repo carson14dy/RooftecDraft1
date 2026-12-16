@@ -346,6 +346,7 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     try {
       await c.query("begin");
       await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query("select set_config('rooftec_sample.company', $1, true)", [w.companyA]);
       await c.query(
         `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
          values ('us-sd-sioux-falls', 'spc_daily', 'walk-sample-storm', 'hail', $1, 1.75, 'in', st_setsrid(st_makepoint($3, $2), 4326)::geography, true)`,

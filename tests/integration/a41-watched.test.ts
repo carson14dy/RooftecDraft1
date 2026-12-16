@@ -255,7 +255,8 @@ describe.skipIf(!hasDatabase)("A41: the watched ring and the storm-day notice", 
     const id = (await w.pool.query<{ id: string }>("select id from watched_address where property_id = $1", [smallA])).rows[0]!.id;
     const stopped = await w.request(w.ownerA, "POST", `/api/maps/watched/${id}/stop`, { reason: "Customer moved" });
     expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
-    expect((await w.request(w.ownerA, "POST", `/api/maps/watched/${id}/stop`, {})).status).toBe(409);
+    const again = await w.request(w.ownerA, "POST", `/api/maps/watched/${id}/stop`, {});
+    expect([again.status, again.body]).toEqual([200, { id, watching: false }]);
     expect((await ring(w.ownerA, DAY)).addresses.map((a) => a.propertyId)).not.toContain(smallA);
     expect((await watch(w.ownerA, smallA)).status).toBe(201);
     expect((await ring(w.ownerA, DAY)).addresses.map((a) => a.propertyId)).toContain(smallA);

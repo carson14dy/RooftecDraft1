@@ -35,8 +35,9 @@ export interface SignoffView {
   contractVersionId: string;
   contractVersionNumber: number;
   workOrderVersionId: string;
-  workOrderNumber: number;
-  scheduleEntryId: string;
+  /** Null when the job was signed off with no work order yet (an acknowledged line, migration 369). */
+  workOrderNumber: number | null;
+  scheduleEntryId: string | null;
 }
 
 /** GET /api/projects/:id/readiness. Only the parts this page reads are typed. */

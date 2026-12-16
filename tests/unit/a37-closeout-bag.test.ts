@@ -180,8 +180,17 @@ describe("what each role sees", () => {
 
   it("holds physical completion back with the server's facts: an open punch item, then a stage with no photo", () => {
     const v = live("owner_admin", body());
-    expect((v.pgPh as { off: boolean; why: string }).off).toBe(true);
+    // Gates 3 (2026-12-16): the Owner's tile no longer waits for the rule; the server warns and the sheet asks for an Acknowledge. The reason still shows beside it.
+    expect((v.pgPh as { off: boolean; why: string }).off).toBe(false);
     expect((v.pgPh as { why: string }).why).toBe("1 punch item is open.");
+    // The sample job is the Owner's practice job: it warns the same way; the General contractor keeps the tile off.
+    expect((live("owner_admin", body(), { head: { ...head, sample: true } as never }).pgPh as { off: boolean }).off).toBe(false);
+    expect((live("general_contractor", body(), { assignedToMe: true }).pgPh as { off: boolean }).off).toBe(true);
+    // The callback tile is open for the Owner before the work is done, on the sample job too
+    expect(v.pgCbOff).toBe(false);
+    expect(live("owner_admin", body(), { head: { ...head, sample: true } as never }).pgCbOff).toBe(false);
+    // paperwork waits only for the two documents, not for physical completion on top (the documents themselves need it)
+    expect((v.pgPw as { off: boolean }).off).toBe(true);
     const noPunch = live("owner_admin", body({ punch: [] }));
     expect((noPunch.pgPh as { why: string }).why).toBe("Underlayment and flashing has no uploaded photo.");
   });

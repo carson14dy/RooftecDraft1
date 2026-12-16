@@ -65,11 +65,12 @@ describe.skipIf(!hasDatabase)("A35a: the page's schedule bodies against the sche
         expect(JSON.stringify(withReason.body)).toContain("reschedule");
       });
 
-      it("a tentative head, another day: a move with its reason is 201 and the entry holds the reason; without one it is refused; a stale head is schedule_moved", async () => {
+      it("a tentative head, another day: a move with its reason is 201 and the entry holds the reason; without one it warns; a stale head is schedule_moved", async () => {
         const j = await job(m(), "tentative");
         const other = plus(TODAY, 9);
         const noReason = await post(m(), j.projectId, { ...moveBody(key("mv"), headOf(j.entry), other, "weather"), rescheduleReason: undefined });
-        expect(noReason.status).toBe(400);
+        // Gates 3: the move with no reason is a warning with Acknowledge, not a refusal
+        expect([noReason.status, noReason.body.error, noReason.body.warnings[0].key]).toEqual([409, "acknowledge_required", "schedule.reason_missing"]);
         const moved = await post(m(), j.projectId, moveBody(key("mv"), headOf(j.entry), other, "weather"));
         expect(moved.status, JSON.stringify(moved.body)).toBe(201);
         expect(moved.body.entry).toMatchObject({ startsOn: other, status: "tentative", rescheduleReason: "weather", supersedesId: j.entry!.id });
@@ -85,7 +86,7 @@ describe.skipIf(!hasDatabase)("A35a: the page's schedule bodies against the sche
         expect(nullHead.status).toBe(409);
         expect(nullHead.body.error).toBe("schedule_moved");
         const noReason = await post(m(), j.projectId, scheduleBody({ key: key("mv"), kind: "delivery", head: headOf(j.entry), startsOn: day, endsOn: day, status: "tentative" }));
-        expect(noReason.status).toBe(400);
+        expect([noReason.status, noReason.body.error, noReason.body.warnings[0].key]).toEqual([409, "acknowledge_required", "schedule.reason_missing"]);
         const back = await post(m(), j.projectId, moveBody(key("mv"), headOf(j.entry), day, "weather"));
         expect(back.status, JSON.stringify(back.body)).toBe(201);
         expect(back.body.entry).toMatchObject({ startsOn: day, status: "tentative", rescheduleReason: "weather" });

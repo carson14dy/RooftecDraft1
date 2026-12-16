@@ -30,6 +30,7 @@ import { headPermit } from "./production";
 import { idempotency } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 import { companyToday } from "./tools/common";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * Closeout (T15, migration 032; C.5, C.6). Physical completion, paperwork completion and closing are three independent,
@@ -49,8 +50,8 @@ const PUNCH_STATUSES = ["open", "done"] as const;
 const FIELDS = {
   punch: new Set(["idempotencyKey", "text", "status", "photoId", "supersedesId"]),
   check: new Set(["idempotencyKey", "lineKey", "done", "evidenceTable", "evidenceId", "note"]),
-  completion: new Set(["idempotencyKey", "kind", "completedOn", "supersedesId"]),
-  callback: new Set(["idempotencyKey", "nextAction", "nextActionDue"]),
+  completion: new Set(["idempotencyKey", "kind", "completedOn", "supersedesId", "acknowledge"]),
+  callback: new Set(["idempotencyKey", "nextAction", "nextActionDue", "acknowledge"]),
 };
 
 function onlyFields(b: Record<string, unknown>, allowed: Set<string>): void {
@@ -237,6 +238,23 @@ function refusal(code: string): HttpError {
   };
   return new HttpError(409, code, words[code] ?? "That is not allowed yet.");
 }
+/**
+ * The closeout rules that warn instead of refuse (Carson, 2026-12-16: "Nothing for the owner should be blocked"). Physical completion: a stage
+ * with no synced photo or an open punch item (the completion day rules still refuse). Closing: no
+ * physical completion. Every other code (paperwork, certificate, warranty, paid, labor years, permit final) still refuses, as before.
+ */
+const WARNS = new Set(["punch_open", "physical_missing"]);
+const isWarned = (code: string) => WARNS.has(code) || code.startsWith("missing_stage_photo:");
+
+function codeWarnings(codes: readonly string[]): Warning[] {
+  const out: Warning[] = [];
+  const stages = codes.filter((c) => c.startsWith("missing_stage_photo:")).map((c) => c.slice("missing_stage_photo:".length));
+  if (stages.length) out.push({ key: "closeout.missing_stage_photo", text: `Closeout needs a synced photo of every stage, and these stages have none: ${stages.join(", ")}.`, values: { stages } });
+  if (codes.includes("punch_open")) out.push({ key: "closeout.punch_open", text: "Closeout needs the punch list finished, and an open punch item remains.", values: {} });
+  if (codes.includes("physical_missing")) out.push({ key: "closeout.physical_missing", text: "Closing a job needs physical completion recorded, and it is not recorded.", values: {} });
+  return out;
+}
+
 const reasons = (codes: readonly string[]) => codes.map((code) => { const e = refusal(code); return { code: e.code, message: e.message, ...e.extra }; });
 
 /**
@@ -406,10 +424,21 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     if (supersedesId !== null) {
       if (!head || head.id !== supersedesId) throw new HttpError(409, "completion_moved", "The physical completion changed since it was read; read it again.");
       if (completedOn! >= head.completed_on) throw new HttpError(409, "completed_on_not_earlier", "A correction only moves the completion day earlier.");
-    } else {
-      const verdict = completionAllowed(kind, domainInput(await closeoutFacts(c, project.id)));
-      if (!verdict.ok) throw refusal(verdict.codes[0]!);
     }
+    // What still refuses comes first, exactly as before; the rest warn, and the person's Acknowledge lets the record through.
+    const warnings: Warning[] = [];
+    if (supersedesId === null) {
+      const facts = await closeoutFacts(c, project.id);
+      const verdict = completionAllowed(kind, domainInput(facts));
+      if (!verdict.ok) {
+        const hard = verdict.codes.filter((x) => !isWarned(x));
+        if (hard.length > 0) throw refusal(hard[0]!);
+        warnings.push(...codeWarnings(verdict.codes));
+      }
+    }
+    // `request` is this record's own key: the project is long-lived, so without it one Acknowledge would cover every later completion with the same gaps.
+    // The database's twins (warning_acknowledged, subject + key) stay as they are; the route always asks first.
+    await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, warnings.map((w) => ({ ...w, values: { ...w.values, request: key } })), req.body);
     try {
       const { rows } = await c.query<{ id: string }>(
         `insert into completion_record (company_id, project_id, kind, completed_on, supersedes_id, idempotency_key, request_sha256)
@@ -456,9 +485,12 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     if (again) return { status: 200, body: { callback: view(again), replayed: true } };
     await lockCloseout(c, original.id);
     const done = await c.query("select 1 from completion_record where project_id = $1 and kind = 'physical'", [original.id]);
-    if (!done.rowCount) throw new HttpError(409, "callback_needs_completion", "The original job is not physically complete.");
     const agreement = await executedAgreement(c, original.id);
     if (!agreement) throw new HttpError(409, "not_executed", "The original job has no executed agreement.");
+    // A callback before the original is physically complete warns (Carson, 2026-12-16); the agreement it works on is still needed.
+    // `request` is this callback's own key, so one Acknowledge does not cover a later callback; the database's twin (subject + key) stays as it is.
+    await requireAcknowledged(c, { table: "project", id: original.id, projectId: original.id }, done.rowCount ? [] : [{
+      key: "closeout.callback_before_completion", text: "A callback is opened on a job that is physically complete, and the original job is not recorded as physically complete.", values: { request: key } }], req.body);
     const version = (await c.query<{ v: string }>("select agreement_contract_version(app_company_id(), $1) as v", [agreement.id])).rows[0]!.v;
     const { rows } = await c.query<{ id: string }>(
       `insert into project (company_id, property_id, work_type, idempotency_key, lead_source, lead_source_other, accountable_user_id, next_action, next_action_due,

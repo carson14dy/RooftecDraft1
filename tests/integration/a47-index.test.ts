@@ -62,10 +62,11 @@ describe.skipIf(!hasDatabase)("A47: delete and restore a retired job", () => {
     expect(r.body.job.deleted).toBe(false);
   });
 
-  it("only a retired job can be deleted; an open job, a missing job, a deleted job and a job not deleted answer 409 or 404", async () => {
+  it("an open job is warned, not refused (index.delete_not_retired); a missing job, a deleted job and a job not deleted answer 409 or 404", async () => {
     const open = await newProject(w, w.ownerA, "472 Open Ln");
     const refused = await del(w.ownerA, open.projectId);
-    expect([refused.status, refused.body.error]).toEqual([409, "not_retired"]);
+    expect([refused.status, refused.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(refused.body.warnings[0].key).toBe("index.delete_not_retired");
     expect((await del(w.ownerA, randomUUID())).status).toBe(404);
     const { projectId } = await retired("473 Twice Ln");
     expect((await del(w.ownerA, projectId)).status).toBe(201);

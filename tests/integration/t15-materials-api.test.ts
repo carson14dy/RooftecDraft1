@@ -165,10 +165,10 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     expect(l.fulfilment.value).toMatchObject({ outstanding: "14", reorderable: "0", fulfilled: delivered.toString() });
     const reorder = (units: number | string, k = key("ro")) => w.request(w.ownerA, "POST", `/api/material-order-lines/${line.id}/reorder`, { idempotencyKey: k, units });
     const r1 = await reorder(1);
+    // Gates 3: a reorder past the shorted or cancelled units warns (409 acknowledge_required) before any write; the press lets it through.
     expect(r1.status).toBe(409);
-    expect(r1.body.error).toBe("reorder_exceeds_unfulfilled");
-    // The route's own check answers first (its words, not the 030 guard's), so fulfilled units are refused before any write.
-    expect(r1.body.message).toBe("A reorder covers only units the supplier shorted or cancelled that nobody has reordered.");
+    expect(r1.body.error).toBe("acknowledge_required");
+    expect(r1.body.warnings.map((x: { key: string }) => x.key)).toEqual(["materials.reorder_exceeds_unfulfilled"]);
     expect((await ev(line.id, "shorted", fx2.events[1].units)).status).toBe(201);
     const view = await orderOf(rel.projectId, order.id);
     l = view.lines.find((x: { id: string }) => x.id === line.id);
@@ -179,15 +179,17 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);
     expect(ok.body.order).toMatchObject({ source: "reorder", warnings: [] });
     expect(ok.body.order.lines[0]).toMatchObject({ ordered: "4", lineKey: line.lineKey });
-    expect((await reorder(1)).status).toBe(409); // nothing left to reorder
+    expect((await reorder(1)).body.error).toBe("acknowledge_required"); // nothing left to reorder: a warning
     // over_fulfilled: a delivery that passes what was ordered (10 left, 11 sent)
     const over = await ev(line.id, "delivered", 11);
+    const keysOf = (r: { body: { warnings?: { key: string }[] } }) => (r.body.warnings ?? []).map((x) => x.key);
     expect(over.status).toBe(409);
-    expect(over.body.error).toBe("over_fulfilled");
-    expect((await ev(line.id, "substitution_accepted", 1)).body.error).toBe("substitution_exceeds_wrong");
-    expect((await ev(line.id, "delivered_wrong", 11)).body.error).toBe("over_fulfilled");
-    // a return needs its document (400), and cannot pass what was delivered
-    expect((await ev(line.id, "returned", 1)).status).toBe(400);
+    expect(over.body.error).toBe("acknowledge_required");
+    expect(keysOf(over)).toEqual(["materials.over_fulfilled"]);
+    expect(keysOf(await ev(line.id, "substitution_accepted", 1))).toEqual(["materials.substitution_exceeds_wrong"]);
+    expect(keysOf(await ev(line.id, "delivered_wrong", 11))).toEqual(expect.arrayContaining(["materials.over_fulfilled"]));
+    // a return with no document is a warning too (it was a 400)
+    expect(keysOf(await ev(line.id, "returned", 1))).toEqual(["materials.return_without_document"]);
     // (the document-backed return is covered by t15-materials-sql.test.ts)
     // the reorders live on their own order; the original order is unchanged
     expect(await count("select count(*) as n from material_order where project_id = $1 and source = 'reorder'", [rel.projectId])).toBe(1);
@@ -232,10 +234,11 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     expect((await cost({ kind: "supplier_invoice", amount: "0.00" })).status).toBe(400);
   });
 
-  it("f. suppliers: store 3192 is refused with 400; a stale revision is 409; Estimator and Crew cannot manage", async () => {
+  it("f. suppliers: store 3192 is a warning (409 acknowledge_required); a stale revision is 409; Estimator and Crew cannot manage", async () => {
     const bad = await w.request(w.ownerA, "POST", "/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Menards", kind: "menards", storeRef: "3192" });
-    expect(bad.status).toBe(400);
-    expect(bad.body).toMatchObject({ error: "invalid", message: "Store 3192 is not used for orders (A3)." });
+    expect(bad.status).toBe(409);
+    expect(bad.body).toMatchObject({ error: "acknowledge_required", message: "Store 3192 is normally not used for orders (A3)." });
+    expect(bad.body.warnings.map((x: { key: string }) => x.key)).toEqual(["materials.store_3192"]);
     expect(await count("select count(*) as n from supplier where store_ref = '3192'")).toBe(0);
     const made = await w.request(w.ownerA, "POST", "/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Lumber", kind: "local", phone: "605-555-0100", note: "Synthetic yard" });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
@@ -246,7 +249,7 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     const stale = await w.request(w.ownerA, "PATCH", `/api/suppliers/${id}`, { revision: made.body.supplier.revision, name: "Other" });
     expect(stale.status).toBe(409);
     expect(stale.body.error).toBe("stale_revision");
-    expect((await w.request(w.ownerA, "PATCH", `/api/suppliers/${id}`, { revision: patched.body.supplier.revision, storeRef: "3192" })).status).toBe(400);
+    expect((await w.request(w.ownerA, "PATCH", `/api/suppliers/${id}`, { revision: patched.body.supplier.revision, storeRef: "3192" })).body.error).toBe("acknowledge_required");
     expect((await w.request(w.ownerA, "PATCH", `/api/suppliers/${randomUUID()}`, { revision: 1, name: "x" })).status).toBe(404);
     const list = await w.request(w.ownerA, "GET", "/api/suppliers");
     expect(list.status).toBe(200);
@@ -442,12 +445,13 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     // A second order from the same change has nothing left to order.
     const again = await w.request(w.ownerA, "POST", `/api/projects/${other.projectId}/material-orders`, { ...body, idempotencyKey: key("co") });
     expect(again.status).toBe(409);
-    expect(again.body.error).toBe("change_already_ordered");
+    expect(again.body.error).toBe("acknowledge_required");
+    expect(again.body.warnings.map((x: { key: string }) => x.key)).toEqual(["materials.change_already_ordered", "materials.nothing_to_order"]);
     // the execution draft order is unchanged
     const after = (await mats(other.projectId)).body.orders.find((o: { id: string }) => o.id === draft.id);
     expect(after.lines.map((l: { ordered: string }) => l.ordered)).toEqual(draft.lines.map((l: { ordered: string }) => l.ordered));
   });
-  it("k2. two requests for the same change version at once: one order is made, the other is 409 change_already_ordered, and a raw second insert meets the unique index", async () => {
+  it("k2. two requests for the same change version at once: one order is made, the other is a 409 change_already_ordered warning, and a raw second insert meets the guard", async () => {
     const made = await owner((c) => rawChangeVersion(c, { rootVersionId: other.versionId, totalCents: other.totalCents + 300000n, lines: [{ text: "Synthetic: another section", cents: 200000n }] }));
     const c = await w.pool.connect();
     try {
@@ -469,9 +473,10 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
     const go = () => w.request(w.ownerA, "POST", `/api/projects/${other.projectId}/material-orders`, { idempotencyKey: key("co"), changeVersionId: made.versionId, fulfilment: "undecided" });
     const both = await Promise.all([go(), go()]);
     expect(both.map((r) => r.status).sort(), JSON.stringify(both.map((r) => r.body))).toEqual([201, 409]);
-    expect(both.find((r) => r.status === 409)!.body.error).toBe("change_already_ordered");
+    expect(both.find((r) => r.status === 409)!.body.error).toBe("acknowledge_required");
+    expect(both.find((r) => r.status === 409)!.body.warnings.map((x: { key: string }) => x.key)).toContain("materials.change_already_ordered");
     expect(await count("select count(*) as n from material_order where change_version_id = $1", [made.versionId])).toBe(1);
-    // a second insert straight into the table is refused by the unique index (23505), not written
+    // a second insert straight into the table is refused by the guard (migration 367: the unique index became an acknowledged warning), not written
     await expect(
       owner((cl) =>
         cl.query(
@@ -480,14 +485,15 @@ describe.skipIf(!hasDatabase)("T15: materials routes", () => {
           [made.versionId, key("raw")],
         ),
       ),
-    ).rejects.toMatchObject({ code: "23505" });
+    ).rejects.toMatchObject({ code: "RT409", message: expect.stringMatching(/^change_already_ordered: /) });
   });
-  it("l. two deliveries racing for the same units: exactly one is recorded, the other is over_fulfilled", async () => {
+  it("l. two deliveries racing for the same units: exactly one is recorded, the other is an over_fulfilled warning", async () => {
     const draft = (await mats(other.projectId)).body.orders.find((o: { source: string }) => o.source === "execution_draft");
     const line = draft.lines.find((l: { lineKey: string }) => l.lineKey === "underlayment");
     const both = await Promise.all([ev(line.id, "delivered", line.ordered), ev(line.id, "delivered", line.ordered)]);
     expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
-    expect(both.find((r) => r.status === 409)!.body.error).toBe("over_fulfilled");
+    expect(both.find((r) => r.status === 409)!.body.error).toBe("acknowledge_required");
+    expect(both.find((r) => r.status === 409)!.body.warnings.map((x: { key: string }) => x.key)).toContain("materials.over_fulfilled");
     const after = (await orderOf(other.projectId, draft.id)).lines.find((l: { id: string }) => l.id === line.id);
     expect(after.fulfilment.value).toMatchObject({ delivered: line.ordered, outstanding: "0" });
   });

@@ -114,7 +114,7 @@ export function hiddenCondition(c: HcCtx): HcParts {
   // Where the card is read: in the Change orders card when it is, else the card of its own.
   const inChanges = !!hc && !!reqBody;
   return {
-    off: eligible.length === 0,
+    off: false,
     bag: {
       hcPhotos,
       pgHcOn: inChanges, pgHcElse: !!hc && !inChanges, pgHcText: text, pgHcChip: !gc,

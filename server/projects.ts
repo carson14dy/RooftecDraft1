@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 
 import type express from "express";
 import type pg from "pg";
@@ -25,7 +24,7 @@ import {
 
 import { type Action, type Actor, can, canSeeCommission, HttpError, mayManageJobs, mayWorkContacts } from "./authorize";
 import { isUuid } from "./db";
-import { requireAcknowledged, type Warning } from "./warnings";
+import { keySubjectId, requireAcknowledged, type Warning } from "./warnings";
 import { labelOf, loadLeadSources } from "./lead-sources";
 import { assertStageWrite, jobFacts, SALES_NOT_YOURS } from "./job-scope";
 import { recordStep, stepsOf } from "./steps";
@@ -423,7 +422,7 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
   // The subject is this request's idempotency key (the Project does not exist yet), so the same request sent again with the fingerprints goes through.
   // A refused call rolls the whole create back.
   if (warns.length) {
-    await requireAcknowledged(c, { table: "project", id: key.length <= 80 ? key : createHash("sha256").update(key).digest("hex"), projectId: null }, warns, body);
+    await requireAcknowledged(c, { table: "project", id: key.length <= 80 ? key : keySubjectId(key), projectId: null }, warns, body);
   }
 
   // 4. The Project: ON CONFLICT covers the idempotency key and DUP-1 at once, so concurrent creates settle here.

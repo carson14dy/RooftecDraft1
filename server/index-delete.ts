@@ -1,12 +1,14 @@
 import { CONSTANTS } from "@rooftec/domain/server";
-import { formatJobNumber } from "@rooftec/domain";
+import { formatJobNumber, RETIREMENT_REASONS } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
 import { ISO_US } from "./clocks";
 import { HttpError } from "./authorize";
 import { idParam } from "./http";
+import { recordStep } from "./steps";
 import { body, hashOf, keyOf, plain, type Route } from "./tools/common";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * The Index's soft delete (A47, T1). A retired job can be deleted, with an optional note; a deleted job can be restored to the Archive
@@ -62,6 +64,12 @@ export const PURGE_CONTACT_REFS: Record<string, string> = {
 };
 
 const OTHER = "other records";
+
+/** The retire route's stored words for a retirement with no reason (server/projects.ts, server/pipeline.ts). */
+const NO_REASON = "No reason given (warning acknowledged).";
+
+/** The refusal of a delete for good, in words that say what to do (the screen shows it as it is). */
+const stays = (reasons: readonly string[]) => `This job stays on file because it has ${reasons.join(", ")}. It stays deleted and out of every list, and can still be restored.`;
 
 /** Every (table, column) with a foreign key onto the given table's id, single or composite, as the catalog says now. */
 export async function referencingKeys(c: pg.PoolClient, table: string): Promise<Array<{ table: string; column: string }>> {
@@ -166,12 +174,12 @@ export function registerIndexDeleteRoutes(api: express.Router, route: Route): vo
     if (!p.deleted_at) throw new HttpError(409, "not_deleted", "Only a deleted job can be deleted for good.");
     if (typed !== formatJobNumber(p.job_number)) throw new HttpError(409, "job_number_mismatch", "The job number typed does not match this job.");
     const reasons = await purgeRefusals(c, id);
-    if (reasons.length) throw new HttpError(409, "purge_refused", `This job stays on file: it has ${reasons.join(", ")}.`, { reasons });
+    if (reasons.length) throw new HttpError(409, "purge_refused", stays(reasons), { reasons });
     try {
       await c.query("select index_purge_project($1, $2)", [id, note]);
     } catch (e) {
       // A key the guard above did not know of (default deny, in the database): the same refusal, in the one word we have.
-      if ((e as { code?: string }).code === "23503") throw new HttpError(409, "purge_refused", `This job stays on file: it has ${OTHER}.`, { reasons: [OTHER] });
+      if ((e as { code?: string }).code === "23503") throw new HttpError(409, "purge_refused", stays([OTHER]), { reasons: [OTHER] });
       throw e;
     }
     await c.query(
@@ -186,7 +194,12 @@ export function registerIndexDeleteRoutes(api: express.Router, route: Route): vo
     const b = body(req);
     const key = keyOf(b);
     const note = plain(b, "note", 1000) || null;
-    const sha = hashOf({ action: "delete", id, note });
+    const named = b.reason;
+    if (named !== undefined && named !== null && !(typeof named === "string" && Object.hasOwn(RETIREMENT_REASONS, named))) {
+      throw new HttpError(400, "invalid", "reason is not one of the retirement reasons.", { field: "reason" });
+    }
+    const reasonKey = typeof named === "string" ? named : null;
+    const sha = hashOf({ action: "delete", id, note, ...(reasonKey ? { reason: reasonKey } : {}) });
     const prior = await replayOf(c, key, sha);
     if (prior) {
       // The job may have been deleted for good since: the earlier answer stands, with no job to show.
@@ -196,7 +209,24 @@ export function registerIndexDeleteRoutes(api: express.Router, route: Route): vo
     const p = await read(c, id, true);
     if (!p) throw new HttpError(404, "not_found", "Not found.");
     if (p.deleted_at) throw new HttpError(409, "already_deleted", "This job is already deleted.");
-    if (p.status !== "retired") throw new HttpError(409, "not_retired", "Only a retired job can be deleted. Retire it first.");
+    if (p.status !== "retired") {
+      // Carson, 2026-12-16: an open job is not refused. Deleting it retires it first (the retire route's writes), then deletes it; it can be restored.
+      // The retire route's own refusal, an executed agreement, is a legal rule and is answered first, before any warning.
+      if ((await c.query("select 1 from agreement where project_id = $1 and state = 'executed'", [id])).rowCount) {
+        throw new HttpError(409, "agreement_executed", "This job has an executed agreement, so it cannot be retired. Cancel the agreement first.");
+      }
+      const warnings: Warning[] = [{
+        key: "index.delete_not_retired",
+        text: "This job is still open. Deleting it retires it first, then deletes it; it can be restored.",
+        values: { jobNumber: formatJobNumber(p.job_number), status: p.status },
+      }];
+      await requireAcknowledged(c, { table: "project", id, projectId: id }, warnings, req.body);
+      await c.query(
+        "update project set status = 'retired', retirement_reason = $1, retired_at = now(), lead_class_reason = coalesce($2, lead_class_reason) where id = $3 and status = 'open'",
+        [reasonKey ?? "other", reasonKey === null ? NO_REASON : null, id],
+      );
+      await recordStep(c, id);
+    }
     await c.query("update project set deleted_at = now(), deleted_by = $2, delete_note = $3 where id = $1", [id, a.userId, note]);
     await c.query(
       "insert into index_action (company_id, idempotency_key, request_sha256, action, project_id, by_user_id) values (app_company_id(), $1, $2, 'delete', $3, $4)",

@@ -228,6 +228,13 @@ describe("the Materials page's bag equals the design logic's on the design's P-1
             expect([want[k], got[k]], `${who[0]} ${k} (the recorded divergence)`).toEqual([true, false]);
             continue;
           }
+          // Gates 3: the design hides the supplier and pickup or delivery controls once the order is complete; the page keeps them for the doers (the server
+          // warns, the person acknowledges). The design's own answer is false there, the page's is whatever the role may do.
+          if (sc.name === "everything delivered" && (k === "pgFulDo" || k === "pgSupChange") && (who[0] === "owner" || who[0] === "gc")) {
+            expect(want[k], `${who[0]} ${k} (design, complete order)`).toBe(false);
+            expect(got[k], `${who[0]} ${k} (the recorded divergence: Gates 3)`).toBe(true);
+            continue;
+          }
           expect(got[k], `${who[0]} ${k}`).toEqual(want[k]);
         }
       });

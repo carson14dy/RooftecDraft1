@@ -57,6 +57,14 @@ describe("T15: closeout PDFs", () => {
     for (const s of ["simulated", "MNY-", "CLK-", "NUM-"]) expect(t.toLowerCase()).not.toContain(s.toLowerCase());
   });
 
+  it("a sample job's certificate and warranty print the SAMPLE line first; a real job's print none", () => {
+    const NOTE = "SAMPLE prices (synthetic test note)";
+    expect(text(renderCompletionCertificatePdf(certificate(), NOTE)).split("\n")[0]).toBe(NOTE);
+    expect(text(renderWarrantyPdf(warranty(), NOTE)).split("\n")[0]).toBe(NOTE);
+    expect(text(renderCompletionCertificatePdf(certificate()))).not.toContain("SAMPLE");
+    expect(text(renderWarrantyPdf(warranty()))).not.toContain("SAMPLE");
+  });
+
   it("the same document gives the same bytes", () => {
     expect(Buffer.from(renderCompletionCertificatePdf(certificate())).equals(Buffer.from(renderCompletionCertificatePdf(certificate())))).toBe(true);
     expect(Buffer.from(renderWarrantyPdf(warranty())).equals(Buffer.from(renderWarrantyPdf(warranty())))).toBe(true);

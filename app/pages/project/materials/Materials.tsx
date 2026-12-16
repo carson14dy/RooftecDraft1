@@ -6,12 +6,14 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router";
 
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import { syncModal, trapTab } from "../../../kit/Sheet";
+import type { WarningView } from "../../../lib/acknowledge";
 import type { MemberRole } from "../../../lib/viewer";
 import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Materials";
 import type { Bag } from "../../../ui/runtime";
-import { fileProblem, fileRefusal, type KeyBook, type PickedFile, sizeText } from "./actions";
+import { fileProblem, fileRefusal, type KeyBook, type PickedFile, sizeText, warningsOf, withAcknowledgement } from "./actions";
 import { type Actions, materialsBag, modelOf, NO_UI, TAB_IDS, type Tab, type UiState } from "./bag";
 import { useMaterialsData } from "./data";
 import { acceptSubstitution, chooseFulfilment, type Outcome, saveReceiptPhoto, saveSheet, type SaveEnv } from "./save";
@@ -62,6 +64,23 @@ export function Materials({ office, toast, jobId, role, timeZone }: { office: Ba
   const uiRef = useRef(ui);
   uiRef.current = ui;
   // What a write needs that is not typed text: the chosen files, one key per intent, the documents already filed.
+  // Warnings that never stop a write (Gates 3; docs/spec/acknowledge.md): a write the server answers 409 acknowledge_required is shown with an Acknowledge
+  // button; the person's press adds its fingerprint and the same action runs again, its requests carrying `acknowledge` (./actions.ts withAcknowledgement).
+  const ack = useRef<string[]>([]);
+  const captured = useRef<WarningView[] | null>(null);
+  const again = useRef<(() => void) | null>(null);
+  const [warnings, setWarnings] = useState<WarningView[]>([]);
+  const ackFetch = useCallback<typeof fetch>(async (input, init) => {
+    const res = await fetch(input, typeof input === "string" ? withAcknowledgement(input, init, ack.current) : init);
+    if (res.status === 409) {
+      try {
+        captured.current = warningsOf(res.status, await res.clone().json()) ?? captured.current;
+      } catch {
+        // not JSON: no warnings
+      }
+    }
+    return res;
+  }, []);
   const files = useRef<Partial<Record<FileSlot, File>>>({});
   const keys = useRef<KeyBook>(new Map());
   const filed = useRef(new Map<string, string>());
@@ -83,11 +102,14 @@ export function Materials({ office, toast, jobId, role, timeZone }: { office: Ba
   const envOf = useCallback((): SaveEnv | null => {
     if (!body || !model || !today) return null;
     const sched = typeof data.schedule === "string" ? null : data.schedule.schedule.delivery;
-    return { f: (...a) => fetch(...a), jobId, today, ui: uiRef.current, files: files.current as Partial<Record<FileSlot, PickedFile>>, keys: keys.current, filed: filed.current, m: model, body, exec: model.exec, dv: sched && sched.status !== "cancelled" ? sched : null, head: sched, noConfirmFile: role === "general_contractor" };
-  }, [body, model, today, data.schedule, jobId, role]);
+    return { f: ackFetch, jobId, today, ui: uiRef.current, files: files.current as Partial<Record<FileSlot, PickedFile>>, keys: keys.current, filed: filed.current, m: model, body, exec: model.exec, dv: sched && sched.status !== "cancelled" ? sched : null, head: sched, noConfirmFile: role === "general_contractor" };
+  }, [body, model, today, data.schedule, jobId, role, ackFetch]);
 
   const finish = useCallback((o: Outcome) => {
     if (o.done) {
+      ack.current = [];
+      captured.current = null;
+      setWarnings([]);
       keys.current.clear();
       filed.current.clear();
       files.current = {};
@@ -96,12 +118,20 @@ export function Materials({ office, toast, jobId, role, timeZone }: { office: Ba
       reload();
       return;
     }
-    setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "", stale: !!o.stale }));
+    // A warning is not a refusal: its sentence and Acknowledge button replace the message, and nothing is written until the press.
+    const asked = captured.current;
+    captured.current = null;
+    setWarnings(asked ?? []);
+    setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: asked ? "" : (o.msg ?? ""), stale: !!o.stale }));
     // A stale refusal reads again at once: the kit sheets have no Reload control of their own, so a retry would send the old head again.
-    if (o.reload || o.stale) reload();
+    // Warned: nothing is re-read, so a folded row is split the same way (the same keys) when the person presses Acknowledge and the write is sent again.
+    if (!asked && (o.reload || o.stale)) reload();
   }, [reload, say]);
 
   const closeAll = useCallback(() => {
+    ack.current = [];
+    captured.current = null;
+    setWarnings([]);
     files.current = {};
     filed.current.clear();
     setUi(NO_UI);
@@ -143,12 +173,17 @@ export function Materials({ office, toast, jobId, role, timeZone }: { office: Ba
           sheet === "place" && exec ? { sup: exec.effectiveSupplierId ?? "", mode: exec.effectiveFulfilment === "undecided" ? "" : exec.effectiveFulfilment } : {};
         setUi((u) => ({ ...NO_UI, line: sheet === "act" ? u.line : "", sheet, mode: init?.mode ?? "", actRow: init?.row ?? "", f: { ...start, ...init?.f } }));
       },
-      field: (k, v) => setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "", stale: false })),
+      field: (k, v) => {
+        setWarnings([]);
+        setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "", stale: false }));
+      },
       save: () => {
         if (uiRef.current.busy) return;
         const env = envOf();
         if (!env) return;
         setUi((u) => ({ ...u, busy: true, msg: "" }));
+        captured.current = null;
+        again.current = () => act.save();
         void saveSheet(env).then(finish);
       },
       pickFile: (slot) => {
@@ -163,12 +198,17 @@ export function Materials({ office, toast, jobId, role, timeZone }: { office: Ba
         const env = envOf();
         if (!env || uiRef.current.busy) return;
         setUi((u) => ({ ...u, busy: true }));
+        captured.current = null;
+        again.current = () => act.quick(q);
         void (q.kind === "fulfil" ? chooseFulfilment(env, q) : acceptSubstitution(env, q.row)).then((o) => {
           if (o.done) finish(o);
           else {
             setUi((u) => ({ ...u, busy: false }));
-            if (o.msg) say(o.msg);
-            if (o.stale || o.reload) reload();
+            const asked = captured.current;
+            captured.current = null;
+            setWarnings(asked ?? []);
+            if (o.msg && !asked) say(o.msg);
+            if (!asked && (o.stale || o.reload)) reload();
           }
         });
       },
@@ -229,6 +269,10 @@ export function Materials({ office, toast, jobId, role, timeZone }: { office: Ba
 
   // One line the page has no key for: the pick list table link the frame has no slot for.
   const gates = gatesOf(role, data.levels, data.assignedToMe);
+  const acknowledge = useCallback((fingerprint: string) => {
+    ack.current = [...new Set([...ack.current, fingerprint])];
+    again.current?.();
+  }, []);
   const exec = model?.exec ?? null;
 
   const loading = data.head === "loading" || data.materials === "loading";
@@ -247,6 +291,7 @@ export function Materials({ office, toast, jobId, role, timeZone }: { office: Ba
         </p>
       ) : null}
       {Page(v)}
+      {warnings.length ? <WarningsHost warnings={warnings} onAcknowledge={acknowledge} busy={ui.busy} modal={sheetKey} /> : null}
       {host
         ? createPortal(
             <div data-sh-words style={{ display: "contents" }}>
@@ -262,4 +307,31 @@ export function Materials({ office, toast, jobId, role, timeZone }: { office: Ba
         : null}
     </div>
   );
+}
+
+/**
+ * The warnings of the write the person just tried (Gates 3). With a sheet open they sit inside its box (the page behind is inert and Tab stays in the
+ * box, app/kit/Sheet.ts modalBox), at its end; with none (a control that writes at once) they sit under the page.
+ */
+function WarningsHost({ warnings, onAcknowledge, busy, modal }: { warnings: WarningView[]; onAcknowledge: (fingerprint: string) => void; busy: boolean; modal: string }) {
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!modal) {
+      setBox(null);
+      return undefined;
+    }
+    const all = document.querySelectorAll<HTMLElement>('[aria-modal="true"]');
+    const dlg = all.length ? all[all.length - 1]! : null;
+    if (!dlg) return undefined;
+    const el = document.createElement("div");
+    dlg.appendChild(el);
+    setBox(el);
+    return () => {
+      el.remove();
+      setBox(null);
+    };
+  }, [modal]);
+  const block = <AcknowledgeWarnings warnings={warnings} onAcknowledge={onAcknowledge} busy={busy} />;
+  if (!modal) return block;
+  return box ? createPortal(block, box) : null;
 }

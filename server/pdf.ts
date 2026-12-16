@@ -162,9 +162,15 @@ export interface PdfOptions {
    * prints none. It sits below the bottom margin, in 8 pt.
    */
   footer?: (page: number, pages: number) => string | null;
+  /**
+   * A line printed first, in bold, above the content: the SAMPLE-prices notice of a sample job's paper (sample 2c, Carson, 2026-12-16). Absent for every
+   * real job, so a real paper's bytes are unchanged.
+   */
+  sampleNote?: string;
 }
 
-export function textPdf(title: string, content: PdfLine[], options: PdfOptions = {}): Uint8Array {
+export function textPdf(title: string, rawContent: PdfLine[], options: PdfOptions = {}): Uint8Array {
+  const content: PdfLine[] = options.sampleNote === undefined ? rawContent : [{ text: options.sampleNote, size: 12, bold: true, gap: 6 }, ...rawContent];
   // Lay the lines out into pages.
   const pages: string[][] = [];
   let ops: string[] = [];

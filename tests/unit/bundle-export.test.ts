@@ -5,7 +5,7 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 
 import { HttpError } from "../../server/authorize";
-import { assertFits, csvOf, documentFileName, extOf, fileCell, manifestFiles, projectDir, safeSegment, sortedRows, stableJson, ZipWriter } from "../../server/bundle-export";
+import { assertFits, bytesOfRow, csvOf, documentFileName, extOf, fileCell, manifestFiles, projectDir, safeSegment, sortedRows, stableJson, ZipWriter } from "../../server/bundle-export";
 
 // The project bundle's pure parts (docs/briefs/sample7-export-bundle.md): names, the $file cell, stable JSON, ordering, the size refusal, the zip writer.
 
@@ -90,5 +90,51 @@ describe("the zip writer", () => {
     expect(one.zip.entries.map((e) => [e.path, e.bytes])).toEqual([["a.txt", 5], ["b.bin", 3]]);
     expect(one.zip.entries[1]!.sha256).toBe(createHash("sha256").update(Buffer.from([1, 2, 3])).digest("hex"));
     expect(one.zip.written).toBe(one.bytes.length);
+  });
+
+  it("stops with a 413 rather than write past its limit, and writes nothing more", async () => {
+    const s = sink();
+    const zip = new ZipWriter(s.out, new Date("2026-12-16T12:00:00Z"), 200);
+    await zip.small("a.txt", "hello");
+    const at = s.bytes().length;
+    await expect(zip.small("b.bin", new Uint8Array(5000).map((_, i) => (i * 7919) % 251))).rejects.toMatchObject({ status: 413, code: "too_large", message: "The bundle is too big for one zip. Choose fewer projects." });
+    expect(zip.written).toBeLessThanOrEqual(200);
+    expect(s.bytes().length).toBeLessThanOrEqual(200);
+    expect(s.bytes().length).toBeGreaterThanOrEqual(at);
+    zip.abort();
+  });
+  it("stops a streamed file past its limit", async () => {
+    const s = sink();
+    const zip = new ZipWriter(s.out, new Date("2026-12-16T12:00:00Z"), 100);
+    const source = (async function* () {
+      for (let i = 0; i < 10; i++) yield Buffer.alloc(50, i);
+    })();
+    await expect(zip.stream("big.bin", source)).rejects.toBeInstanceOf(HttpError);
+    expect(s.bytes().length).toBeLessThanOrEqual(100);
+    zip.abort();
+  });
+  it("calls onFirstWrite once, just before the first byte, and not at all when nothing is written", async () => {
+    const s = sink();
+    const seen: number[] = [];
+    const zip = new ZipWriter(s.out, new Date("2026-12-16T12:00:00Z"), undefined, () => seen.push(s.bytes().length));
+    expect(seen).toEqual([]);
+    await zip.small("a.txt", "hello");
+    await zip.small("b.txt", "world");
+    expect(seen).toEqual([0]);
+    await zip.end();
+  });
+});
+
+describe("what a collected row puts in the zip", () => {
+  it("counts the blob its table streams and each binary cell, and not a photo that is not uploaded or a crew member's own file", () => {
+    expect(bytesOfRow("photo", { state: "synced", blob_key: "k", size_bytes: "10" }, [])).toBe(10);
+    expect(bytesOfRow("photo", { state: "pending", blob_key: null, size_bytes: "10" }, [])).toBe(0);
+    expect(bytesOfRow("job_document", { crew_member_id: null, byte_size: 7 }, [])).toBe(7);
+    expect(bytesOfRow("job_document", { crew_member_id: "x", byte_size: 7 }, [])).toBe(0);
+    expect(bytesOfRow("job_model_file", { byte_size: "5" }, [])).toBe(5);
+    expect(bytesOfRow("studio_import", { blob_key: "k", byte_size: 4 }, [])).toBe(4);
+    expect(bytesOfRow("estimate_document", { pdf: Buffer.alloc(9) }, ["pdf"])).toBe(18);
+    expect(bytesOfRow("agreement_return_file", { file: Buffer.alloc(9) }, ["file"])).toBe(9);
+    expect(bytesOfRow("contact", { id: "a" }, [])).toBe(0);
   });
 });

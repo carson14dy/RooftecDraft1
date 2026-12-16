@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { unlink } from "node:fs/promises";
+import { open, unlink } from "node:fs/promises";
 
 import { DEV_LEGAL_SEED } from "@rooftec/domain";
 import { createRequestHandler } from "@react-router/express";
@@ -277,16 +276,34 @@ export async function exportBundleCommand(
     const cookie = signedSessionCookie(ctx.authCookies.sessionToken.name, session.token, ctx.secret);
     const actor = await resolveActor(rt.auth, rt.requests, new Headers({ cookie }));
     if (!actor || actor.role !== "owner_admin") throw new Error("The session did not resolve to an Owner or Admin.");
-    const file = createWriteStream(input.out);
+    const cannotWrite = (e: unknown): Error => {
+      const code = (e as NodeJS.ErrnoException | null)?.code;
+      const why = code === "ENOENT" ? "the folder does not exist" : code === "EACCES" || code === "EPERM" ? "it is not allowed to write there" : code === "EISDIR" ? "that is a folder, not a file" : code === "ENOSPC" ? "the disk is full" : e instanceof Error ? e.message : String(e);
+      return new Error(`Cannot write the bundle to ${input.out}: ${why}.`);
+    };
+    // Opened here, and its errors listened for: a bad path or a full disk is a plain message, not an uncaught crash.
+    const handle = await open(input.out, "w").catch((e: unknown) => {
+      throw cannotWrite(e);
+    });
+    let fileError: unknown = null;
+    const file = handle.createWriteStream();
+    file.on("error", (e) => {
+      fileError = e;
+    });
     let result: BundleResult;
     try {
       result = await writeBundle({ db: rt.requests, blobs: deps.blobs ?? blobStoreFromEnv() }, actor, choice, file);
     } catch (error) {
       file.destroy();
       await unlink(input.out).catch(() => undefined);
-      throw error;
+      throw fileError ? cannotWrite(fileError) : error;
     }
-    await recordBundleExport(rt.requests, actor, choice, result);
+    try {
+      await recordBundleExport(rt.requests, actor, choice, result);
+    } catch (error) {
+      console.error("bundle export audit failed", error);
+      throw new Error(`The bundle was written to ${input.out}, but its audit row could not be saved (${error instanceof Error ? error.message : String(error)}). Treat the export as not recorded.`);
+    }
     return { ...result, path: input.out };
   } finally {
     await ctx.internalAdapter.deleteSession(session.token).catch(() => undefined);

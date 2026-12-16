@@ -38,7 +38,7 @@ export interface BundleDeps {
 export interface BundleOptions {
   now?: Date;
   appVersion?: string;
-  /** Called once, just before the first byte is written (the route sets its download headers here, so a refusal before it is a plain JSON error). */
+  /** Called once, just before the first byte is written (the route sets its download headers here, so any error before it is a plain JSON error). */
   onStart?: () => void;
 }
 export interface BundleResult {
@@ -106,9 +106,28 @@ export const sortedRows = (rows: Row[]): Row[] => [...rows].sort((a, b) => (keyO
 /** The manifest's file list: sorted by path. */
 export const manifestFiles = (entries: Entry[]): Entry[] => [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
+const TOO_BIG = "The bundle is too big for one zip. Choose fewer projects.";
 /** A bundle past what one zip holds (no ZIP64) is refused before it starts. */
 export function assertFits(blobBytes: number, limit = EXPORT_PART_BYTES): void {
-  if (blobBytes > limit) throw new HttpError(413, "too_large", "The bundle is too big for one zip. Choose fewer projects.");
+  if (blobBytes > limit) throw new HttpError(413, "too_large", TOO_BIG);
+}
+
+/**
+ * What one collected row will put in the zip beyond its own JSON: the blob its table streams (photos that are synced, job files that are not a crew
+ * member's own, model files, Studio files) and every binary cell it holds (written once as a file; a stored PDF is written again as a document).
+ */
+const PDF_DOCUMENT_TABLES = new Set(["estimate_document", "agreement_document", "payment_document", "closeout_document"]);
+export function bytesOfRow(table: string, row: Row, byteaColumns: string[]): number {
+  let n = 0;
+  if (table === "photo") n += row.state === "synced" && row.blob_key ? Number(row.size_bytes ?? 0) : 0;
+  else if (table === "job_document") n += row.crew_member_id === null || row.crew_member_id === undefined ? Number(row.byte_size ?? 0) : 0;
+  else if (table === "job_model_file") n += Number(row.byte_size ?? 0);
+  else if (table === "studio_import") n += row.blob_key ? Number(row.byte_size ?? 0) : 0;
+  for (const col of byteaColumns) {
+    const v = row[col];
+    if (v !== null && v !== undefined) n += (v as Buffer).length * (PDF_DOCUMENT_TABLES.has(table) && col === "pdf" ? 2 : 1);
+  }
+  return n;
 }
 
 export const documentFileName = (kind: string, createdAt: string, id: string, ext: string): string => `${safeSegment(kind)}-${createdAt.slice(0, 10)}-${id.slice(0, 8)}.${ext}`;
@@ -129,13 +148,26 @@ export class ZipWriter {
   private failure: Error | null = null;
   private readonly zip: Zip;
 
-  constructor(private readonly out: Writable, private readonly mtime: Date) {
+  /** `limit`: the most bytes the zip may hold (no ZIP64). Past it the writer fails with a 413 and writes nothing more, rather than emit a corrupt zip.
+   *  `onFirstWrite` runs once, just before the first byte goes out (the route sets its download headers there). */
+  constructor(
+    private readonly out: Writable,
+    private readonly mtime: Date,
+    private readonly limit = EXPORT_PART_BYTES,
+    private readonly onFirstWrite?: () => void,
+  ) {
     this.zip = new Zip((err, data, final) => {
       if (err) {
-        this.failure = err;
+        this.failure ??= err;
         return;
       }
+      if (this.failure) return;
       if (out.destroyed || out.writableEnded) return;
+      if (this.written + data.length > this.limit) {
+        this.failure = new HttpError(413, "too_large", TOO_BIG);
+        return;
+      }
+      if (this.written === 0) this.onFirstWrite?.();
       this.written += data.length;
       out.write(data);
       if (final) out.end();
@@ -316,6 +348,9 @@ class Records {
 }
 
 interface Collected {
+  /** The job's own rows, from the seed fetch (the records may also hold another job's project row, reached through repeat_of). */
+  project: Row;
+  property: Row | undefined;
   records: Records;
   userIds: Set<string>;
   membershipIds: Set<string>;
@@ -340,6 +375,7 @@ async function collectJob(c: pg.PoolClient, S: Schema, projectId: string): Promi
   const has = (table: string, col: string) => S.tables.get(table)?.all.some((x) => x.name === col) ?? false;
   const udtOf = (table: string, col: string) => S.tables.get(table)?.cols.find((x) => x.name === col)?.udt;
 
+  // The job's own project and property rows, taken before the foreign-key closure can bring in others (project.repeat_of, a neighbour's property).
   await fetch("project", "id = $1", [projectId]);
   const project = records.rows("project")[0];
   if (!project) throw new HttpError(404, "not_found", "Not found.");
@@ -406,7 +442,7 @@ async function collectJob(c: pg.PoolClient, S: Schema, projectId: string): Promi
       }
     }
   }
-  return { records, userIds, membershipIds, leftOut };
+  return { project, property, records, userIds, membershipIds, leftOut };
 }
 
 // ---------- one job's files ----------
@@ -426,13 +462,12 @@ interface JobOut {
 const cellStr = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
 async function writeJob(c: pg.PoolClient, S: Schema, deps: BundleDeps, actor: Actor, zip: ZipWriter, projectId: string): Promise<JobOut> {
-  const { records, userIds, membershipIds, leftOut } = await collectJob(c, S, projectId);
-  const project = records.rows("project")[0]!;
+  const { project, property: ownProperty, records, userIds, membershipIds, leftOut } = await collectJob(c, S, projectId);
   const jobNumber = Number(project.job_number);
   const dir = projectDir(jobNumber);
   const changed: string[] = [];
   const note = (what: string, why: string) => leftOut.set(what, { what, why });
-  const property = records.rows("property")[0] ?? {};
+  const property = ownProperty ?? {};
 
   // Binary cells: the signed papers to signatures/, any other to files/<table>/.
   const columns: Record<string, Record<string, string>> = {};
@@ -498,6 +533,8 @@ async function writeJob(c: pg.PoolClient, S: Schema, deps: BundleDeps, actor: Ac
   const links = records.rows("inspection_photo");
   const photos = records.rows("photo").filter((p) => p.state === "synced" && p.blob_key).sort((a, b) => (String(a.captured_at) + String(a.id) < String(b.captured_at) + String(b.id) ? -1 : 1));
   const csvPhotos: Row[] = [];
+  const notUploaded = records.rows("photo").filter((p) => p.state !== "synced" || !p.blob_key).length;
+  if (notUploaded) note(`${notUploaded} photo(s) not yet uploaded from the phone`, "their originals are still on the phone, so only their rows are in records");
   for (const p of photos) {
     const rel = `photos/${safeSegment(String(p.stage))}/${p.id}.${extOf(p.mime)}`;
     const key = String(p.blob_key);
@@ -577,11 +614,17 @@ async function writeJob(c: pg.PoolClient, S: Schema, deps: BundleDeps, actor: Ac
       }
     }
   }
-  const people: Array<{ id: string; name: string; role: string }> = [];
+  const people: Array<{ id: string; name: string; role: string; membershipIds: string[] }> = [];
   if (ids.size) {
     const named = new Map((await c.query<{ user_id: string; name: string }>("select user_id, name from company_member_names() where user_id = any($1)", [[...ids]])).rows.map((r) => [r.user_id, r.name]));
-    const roles = new Map((await c.query<{ user_id: string; role: string }>("select user_id, role::text as role from membership where user_id = any($1)", [[...ids]])).rows.map((r) => [r.user_id, r.role]));
-    for (const id of [...ids].sort()) people.push({ id, name: named.get(id) ?? "not recorded", role: roles.get(id) ?? "not recorded" });
+    const roles = new Map<string, string>();
+    // Every membership this person has in the company (the ones the job's rows point at are among them), for the import to map them.
+    const memberships = new Map<string, Set<string>>();
+    for (const r of (await c.query<{ id: string; user_id: string; role: string }>("select id::text as id, user_id, role::text as role from membership where user_id = any($1) or id = any($2::uuid[]) order by created_at, id", [[...ids], [...membershipIds]])).rows) {
+      if (!roles.has(r.user_id)) roles.set(r.user_id, r.role);
+      memberships.set(r.user_id, (memberships.get(r.user_id) ?? new Set<string>()).add(r.id));
+    }
+    for (const id of [...ids].sort()) people.push({ id, name: named.get(id) ?? "not recorded", role: roles.get(id) ?? "not recorded", membershipIds: [...(memberships.get(id) ?? [])].sort() });
   }
 
   const contacts = records.rows("project_contact").map((pc) => ({ pc, contact: records.rows("contact").find((x) => x.id === pc.contact_id) }));
@@ -657,7 +700,8 @@ Layout
                                    leftOut names what is not here and why).
   projects/<job number>/project.json
                                    summary: the plain fields first. records: every row, table by table, in order (rows by id). columns: each
-                                   column's database type. people: id, name and role only. history: as the job's History shows it.
+                                   column's database type. people: id, name, role and membershipIds (the
+                                   person's membership ids in the company) only. history: as the job's History shows it.
                                    audit: the audit rows of the job's own records. leftOut: what is not here and why.
   projects/<job number>/documents/ The papers the Documents list shows, as the app serves them, and documents.json.
   projects/<job number>/signatures/ Returned signed files and signature images, and signatures.json (the signing records and their evidence).
@@ -711,23 +755,22 @@ export async function writeBundle(deps: BundleDeps, actor: Actor, choice: Bundle
     { companyId: actor.companyId, userId: actor.userId },
     async (c) => {
       const chosen = await chooseProjects(c, choice);
-      const ids = chosen.map((p) => p.id);
-      const size = (
-        await c.query<{ n: string }>(
-          `select (coalesce((select sum(size_bytes) from photo where project_id = any($1::uuid[]) and state = 'synced' and blob_key is not null), 0)
-                 + coalesce((select sum(byte_size) from job_document where project_id = any($1::uuid[])), 0)
-                 + coalesce((select sum(byte_size) from job_model_file where project_id = any($1::uuid[])), 0)
-                 + coalesce((select sum(byte_size) from studio_import where project_id = any($1::uuid[])), 0))::text as n`,
-          [ids],
-        )
-      ).rows[0]!;
-      assertFits(Number(size.n));
       const S = await loadSchema(c);
+      // Refuse before a byte is written: collect each job's rows once (one job in memory at a time) and add up every blob and binary cell its
+      // folder will hold, property-level files included. The zip writer's own limit is the last word (documents rendered on request are not counted here).
+      let total = 0;
+      for (const p of chosen) {
+        const { records } = await collectJob(c, S, p.id);
+        for (const table of records.names()) {
+          const bytea = S.tables.get(table)!.cols.filter((k) => k.udt === "bytea").map((k) => k.name);
+          for (const row of records.rows(table)) total += bytesOfRow(table, row, bytea);
+        }
+        assertFits(total);
+      }
       const company = (await c.query<{ name: string; time_zone: string | null }>("select name, time_zone from company limit 1")).rows[0];
       const schemaVersion = (await c.query<{ v: string | null }>("select schema_version() as v")).rows[0]?.v ?? "unknown";
 
-      opts.onStart?.();
-      const zip = new ZipWriter(out, now);
+      const zip = new ZipWriter(out, now, EXPORT_PART_BYTES, opts.onStart);
       try {
         const jobs: JobOut[] = [];
         for (const p of chosen) jobs.push(await writeJob(c, S, deps, actor, zip, p.id));

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -120,7 +120,18 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
     expect(project.history.length).toBeGreaterThan(0);
     expect(project.audit.length).toBeGreaterThan(0);
     expect(project.people.length).toBeGreaterThan(0);
-    for (const person of project.people) expect(Object.keys(person).sort()).toEqual(["id", "name", "role"]);
+    for (const person of project.people) {
+      expect(Object.keys(person).sort()).toEqual(["id", "membershipIds", "name", "role"]);
+      expect(person.membershipIds.length).toBeGreaterThan(0);
+      expect(person.membershipIds).toEqual([...person.membershipIds].sort());
+      const mine = (await q("select id::text as id from membership where user_id = $1 and company_id = $2", [person.id, w.companyA])).map((r) => r.id);
+      for (const m of person.membershipIds) expect(mine).toContain(m);
+    }
+    // Photos still on the phone are named, not silently dropped.
+    const waiting = (await q("select count(*)::int as n from photo where project_id = $1 and (state <> 'synced' or blob_key is null)", [main.id]))[0].n as number;
+    const named = project.leftOut.filter((l: { what: string }) => /not yet uploaded from the phone/.test(l.what));
+    expect(named.length).toBe(waiting > 0 ? 1 : 0);
+    if (waiting > 0) expect(named[0].what).toBe(`${waiting} photo(s) not yet uploaded from the phone`);
     // Rows are in id order, tables by name.
     expect(Object.keys(project.records)).toEqual(Object.keys(project.records).sort());
     for (const rows of Object.values(project.records) as Array<Array<{ id?: string }>>) {
@@ -226,8 +237,23 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
     expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
     await expect(exportBundleCommand({ email: w.estimatorA.email, out: join(house, "no.zip") }, { owner: w.pool, runtime: w.runtime })).rejects.toThrow(/not an Owner or Admin/);
     await expect(exportBundleCommand({ email: "nobody@nowhere.test", out: join(house, "no.zip") }, { owner: w.pool, runtime: w.runtime })).rejects.toThrow(/No account/);
+    // A path that cannot be written is a plain message (not an uncaught crash), the session is still deleted and no file is left.
+    const bad = join(house, "no", "such", "dir", "x.zip");
+    await expect(exportBundleCommand({ email: w.ownerA.email, out: bad }, { owner: w.pool, runtime: w.runtime })).rejects.toThrow(/^Cannot write the bundle to .*x\.zip: the folder does not exist\.$/);
+    expect(existsSync(bad)).toBe(false);
     expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
   }, 120_000);
+
+  it("makes no download (no start, no byte) when the choice is refused, so the error is plain JSON", async () => {
+    const { writeBundle } = await import("../../server/bundle-export");
+    const out = new PassThrough();
+    let wrote = 0;
+    out.on("data", (d: Buffer) => (wrote += d.length));
+    let started = 0;
+    const actor = { userId: w.ownerA.userId, companyId: w.companyA, membershipId: w.ownerA.membershipId, role: "owner_admin" as const, readinessGrant: false, internalCosts: true };
+    await expect(writeBundle({ db: w.requests, blobs: (await import("../../server/blob")).localDiskStore(w.blobDir) }, actor as never, { scope: "projects", projectIds: ["00000000-0000-4000-8000-000000000000"] }, out, { onStart: () => void (started += 1) })).rejects.toMatchObject({ status: 404 });
+    expect([wrote, started]).toEqual([0, 0]);
+  }, 60_000);
 
   it("refuses a bundle past one zip before writing a byte", async () => {
     const { writeBundle } = await import("../../server/bundle-export");
@@ -240,8 +266,10 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
       let wrote = 0;
       out.on("data", (d: Buffer) => (wrote += d.length));
       const actor = { userId: w.ownerA.userId, companyId: w.companyA, membershipId: w.ownerA.membershipId, role: "owner_admin" as const, readinessGrant: false, internalCosts: true };
-      await expect(writeBundle({ db: w.requests, blobs: (await import("../../server/blob")).localDiskStore(w.blobDir) }, actor as never, { scope: "sample" }, out)).rejects.toBeInstanceOf(HttpError);
+      let started = 0;
+      await expect(writeBundle({ db: w.requests, blobs: (await import("../../server/blob")).localDiskStore(w.blobDir) }, actor as never, { scope: "sample" }, out, { onStart: () => void (started += 1) })).rejects.toBeInstanceOf(HttpError);
       expect(wrote).toBe(0);
+      expect(started).toBe(0);
     } finally {
       await w.pool.query("update photo set size_bytes = $2, bytes_received = $2 where id = $1", [victim.id, victim.size_bytes]);
       await w.pool.query("alter table photo enable trigger user");
@@ -252,6 +280,7 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle", () => {
 describe.skipIf(!hasDatabase)("sample 7: the project bundle of the whole sample court", () => {
   let w: World;
   let rt: Awaited<ReturnType<typeof runtimeOn>>;
+  const q = async (sql: string, params: unknown[] = []) => (await w.pool.query(sql, params)).rows;
   beforeAll(async () => {
     w = await createWorld({ engineSettings: syntheticFull("bundle-court") });
     rt = await runtimeOn(w, { engineSettings: syntheticFull("bundle-court"), ownerPool: w.pool });
@@ -279,4 +308,34 @@ describe.skipIf(!hasDatabase)("sample 7: the project bundle of the whole sample 
     expect(Object.keys(files).filter((p) => p.startsWith(`${main.path}/documents/`) && p.endsWith(".pdf")).length).toBeGreaterThan(0);
     expect(manifest.changedSinceUpload).toEqual([]);
   }, 240_000);
+
+  it("keeps a repeat job under its own job number, folder and address, though its repeat_of points at a job with a lower id", async () => {
+    const [first, second] = await q("select p.id, p.job_number, p.property_id, p.company_id, p.accountable_user_id, pr.address_line from project p join property pr on pr.id = p.property_id where p.sample order by p.job_number limit 2");
+    // The repeat job: the highest possible id text, its own property (the second job's), repeat_of the first job.
+    const repeatId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    expect(first.id < repeatId && first.property_id !== second.property_id).toBe(true);
+    await q(
+      `insert into project (id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, accountable_user_id, next_action, next_action_due)
+       select $1, company_id, $2, work_type, $3, 'repeat-job-bundle-test', lead_source, accountable_user_id, 'Call back', current_date from project where id = $3`,
+      [repeatId, second.property_id, first.id],
+    );
+    const repeat = (await q("select id, job_number from project where id = $1", [repeatId]))[0];
+    const cookie = await rt.cookieFor(w.ownerA);
+    const res = await fetch(`${rt.baseURL}/api/bundles?project=${repeatId}`, { method: "POST", headers: { origin: rt.baseURL, cookie } });
+    expect(res.status).toBe(200);
+    const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    const manifest = JSON.parse(Buffer.from(files["bundle.json"]!).toString("utf8"));
+    expect(manifest.projects).toHaveLength(1);
+    expect(manifest.projects[0]).toMatchObject({ projectId: repeatId, jobNumber: `P-${repeat.job_number}`, path: `projects/P-${repeat.job_number}` });
+    expect(manifest.projects[0].address).toContain(second.address_line);
+    const project = JSON.parse(Buffer.from(files[`projects/P-${repeat.job_number}/project.json`]!).toString("utf8"));
+    expect(project).toMatchObject({ projectId: repeatId, jobNumber: repeat.job_number });
+    expect(project.summary.jobNumber).toBe(`P-${repeat.job_number}`);
+    expect(project.summary.address).toContain(second.address_line);
+    // The job it repeats comes in as a foreign-key row, never as this job's own identity.
+    expect(project.records.project.map((r: { id: string }) => r.id)).toContain(first.id);
+    const csv = Buffer.from(files["csv/projects.csv"]!).toString("utf8").split("\r\n");
+    expect(csv[1]).toContain(`P-${repeat.job_number},${repeatId}`);
+    expect(Object.keys(files).some((p) => p.startsWith(`projects/P-${first.job_number}/`))).toBe(false);
+  }, 120_000);
 });

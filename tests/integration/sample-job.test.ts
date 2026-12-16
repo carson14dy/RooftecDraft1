@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sampleJobCommand } from "../../server/app";
 import { setSampleHouseDir } from "../../server/sample-job";
-import { approvedProject } from "./agreement-helpers";
+import { approvedProject, setS49 } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, newProject, runtimeOn, type World } from "./helpers";
 import { syntheticFull } from "./quote-helpers";
 
@@ -126,13 +126,13 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown and the app refuses to
     // approve it: the version stays a draft, the step is held with the app's own reason, and no price is invented.
     expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "total_unknown" });
-    // Montana's agreement rules are unset, so the real preview route refuses.
-    expect(got.agreement).toMatchObject({ result: "held", reason: "rule_set_unknown" });
+    // Montana's rule set is unknown, which no longer stops the agreement (legal 1): the page reads and the quote is ready to prepare.
+    expect(got.agreement).toMatchObject({ result: "ready_to_prepare" });
     // The steps a Missoula job can reach, each through the real route; everything past the agreement is held with the agreement's own reason.
     expect(got.inspection, JSON.stringify(steps)).toMatchObject({ result: "added" });
     expect(got.schedule_delivery, JSON.stringify(steps)).toMatchObject({ result: "added" });
     expect(got.permit, JSON.stringify(steps)).toMatchObject({ result: "added" });
-    for (const step of ["payment_schedule", "deposit_invoice", "payment", "change_order", "material_order", "work_day", "closeout"]) expect(got[step], step).toEqual({ step, result: "held", reason: "rule_set_unknown" });
+    for (const step of ["payment_schedule", "deposit_invoice", "payment", "change_order", "material_order", "work_day", "closeout"]) expect(got[step], step).toEqual({ step, result: "held", reason: "agreement_not_executed" });
     expect(got.review_request).toMatchObject({ result: "held", reason: "nothing_leaves_the_app" });
 
     // The address, the point, the people and the labels.
@@ -259,6 +259,32 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     } finally {
       setSampleHouseDir(null);
     }
+  }, 120_000);
+
+  it("removes a sample job that holds an agreement: agreement_guard lets the purge's DELETE through", async () => {
+    setSampleHouseDir(house);
+    try {
+      expect((await api(owner(), "POST", "/api/sample-job")).status).toBe(201);
+    } finally {
+      setSampleHouseDir(null);
+    }
+    await setS49(w); // the notice of cancellation prints the company's legal name, address and phone
+    const p = await sampleProject();
+    const version = (await q("select id from estimate_version where project_id = $1", [p.id]))[0].id as string;
+    const contact = (await q("select id from project_contact where project_id = $1", [p.id]))[0].id as string;
+    const prepare = { idempotencyKey: `sample-agreement-${randomBytes(6).toString("hex")}`, signers: [{ projectContactId: contact, relationship: "owner" }], paperOfRecord: "rooftec_pdf", ownerCheck: { source: "county_record", on: "2026-11-02" } };
+    let made = await api(owner(), "POST", `/api/quote-versions/${version}/agreements`, prepare);
+    if (made.status === 409 && made.body.error === "acknowledge_required") {
+      const prints = (made.body.warnings as Array<{ fingerprint: string; acknowledged: unknown }>).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+      made = await api(owner(), "POST", `/api/quote-versions/${version}/agreements`, { ...prepare, acknowledge: prints });
+    }
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect((await q("select count(*)::int as n from agreement where project_id = $1", [p.id]))[0].n).toBe(1);
+    const gone = await api(owner(), "DELETE", "/api/sample-job");
+    expect(gone.status, JSON.stringify(gone.body)).toBe(200);
+    expect(gone.body.status).toBe("removed");
+    expect((await q("select count(*)::int as n from agreement where project_id = $1", [p.id]))[0].n).toBe(0);
+    expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(0);
   }, 120_000);
 
   describe("the command (cli sample-add, sample-remove)", () => {

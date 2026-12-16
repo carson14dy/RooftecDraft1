@@ -63,7 +63,7 @@ const RESULT_WORDS: Record<string, string> = {
 
 const REASON_WORDS: Record<string, string> = {
   no_route_adds_a_second_contact: "the app has no way yet to add a second contact",
-  rule_set_unknown: "Montana's rules are not set yet, so a Missoula job stops at the agreement",
+  rule_set_unknown: "Montana's rules are not set yet, so the agreement warns instead of stopping",
   agreement_not_executed: "it needs an executed agreement",
   nothing_leaves_the_app: "nothing for a sample job leaves the app",
 };

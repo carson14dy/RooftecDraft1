@@ -82,6 +82,8 @@ export function practiceCopy(i: PracticeInput): PracticeResult {
 }
 
 export interface NoticesInput {
+  /** The agreement's frozen rule set. "unknown": South Dakota's storm notice (SDCL 37-24-51) is never required. Absent or "SD": as always. */
+  readonly ruleSet?: "SD" | "unknown";
   /** Storm damage: true, false, or null for "not answered". */
   readonly storm: boolean | null;
   readonly insurance: boolean | null;
@@ -94,6 +96,7 @@ export interface NoticesRequired {
 
 /** The notices of cancellation: door-to-door always; storm when either answer is yes or not answered (1.4e: unknown is treated as yes). */
 export function noticesRequired(i: NoticesInput): NoticesRequired {
+  if (i.ruleSet === "unknown") return { kinds: ["door_to_door_notice"], stormBecause: null };
   const stormBecause = i.storm === true ? "storm" : i.insurance === true ? "insurance" : i.storm === null || i.insurance === null ? "unknown" : null;
   return { kinds: stormBecause === null ? ["door_to_door_notice"] : ["door_to_door_notice", "storm_notice"], stormBecause };
 }

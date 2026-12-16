@@ -1,0 +1,28 @@
+## 2026-12-16: Sample 2c, SAMPLE prices for sample jobs only (migration 312)
+
+Branch `claude/sample2-prices`. Task record: [sample2-prices](../tasks/sample2-prices.md). Tier L (money code).
+
+Carson, 2026-12-16: "SAMPLE prices (Recommended)": made-up prices used only on sample jobs (`project.sample = true`), labelled SAMPLE wherever they show, never on a real job or a real customer document, never written into `docs/spec/constants.md` as Carson's rates. Real jobs keep constants.md; an unset line stays unknown.
+
+### Scope
+- `server/sample-prices.ts` (new): the sample set, a complete literal `EngineSettings` with version `sample-2026-12-16` (it ignores LAB-1, PRC-1, PRC-2 and every company typed value or custom rate), one made-up whole-dollar price per recipe line, the resolver (`projectIsSample`, `settingsOfProject`, `settingsOfVersion`) and `ensureSamplePriceBook(requester)`, which makes the sample products and prices through the real price-book API (fixed idempotency keys, so a second call writes nothing). `server/sample-job.ts` is not touched; wiring `ensureSamplePriceBook` into Add is the next change.
+- `db/migrations/312_sample_prices.sql`: `sample` on `product` and `price_event`, tagged like 310; the two one-per-line and one-per-SKU indexes now hold within each kind; a sample settings version or a sample price row is refused on a project that is not a sample.
+- The seam: the project id is now a required parameter of `SettingsFor` (`effectiveEngineSettings`, `seamSettingsFor`), `loadPricingInputs`, `loadDraftInput` and `loadProducts` (which takes `sample: boolean | "any"`). A sample project reads the sample settings and only sample price rows; any other project is unchanged and never loads a sample row. `defaultsAsOf` and `seamDefaultsAsOf` take the same branch by the version's project.
+- Callers changed: `server/quotes.ts` (out-of-date flags per project, the quote page, prepare), `server/inspection.ts` (the takeoff and the measure view), `server/measurements.ts`, `server/draft-quote.ts` (the draft route), `server/reports.ts` (margin by job reads each job's settings), and `tests/integration/a49-settings.test.ts`.
+- Price book: the Pricebook page, `/pricebook/costs` and the price import list and plan the real book only (the smaller change: no pixel reference moves); a price on a sample product is stamped with a SAMPLE store, never Carson's MAT-3 / MAT-4; a SKU or line collision is checked within the product's own kind.
+- Label: the customer quote document's title reads "Roof replacement quote (SAMPLE prices: not a real quote)" for a sample project (`samplePrices` in the document context, absent for a real job, so a real document and its hash are unchanged); the quote screen adds "(SAMPLE prices)" beside the totals for a sample job.
+
+### "synthetic-" checks and "sample-" in production
+- `resolveEngineSettings`, `resolvePaymentSettings`, `resolveRulesPack`: test seams that require "synthetic-" and are refused in production. Unchanged: a "sample-" version is never a seam value, and a seam may not carry one.
+- `sample-` is produced only by `sampleEngineSettings()`, only for a project whose DB tag is a sample, and 312 refuses it on any other project, in production as everywhere.
+
+### Decisions
+- Carson, 2026-12-16: build with the recommended option; he may change it later (SAMPLE prices as above).
+- PRC-10 hidden-condition unit prices and CLK-11: `EngineSettings` types both as `null` (no engine shape). The sample set leaves them null, as a real job does; the draft keeps naming them as pending warnings, not as an unknown total. Widening the type would change real-job paths, so it is not done here.
+- Dependency: migration 311 (a parallel pull request) makes `sample_purge()` seed every table with a `sample` boolean column; until it lands, Remove leaves these rows. 312 does not redefine `sample_purge()`.
+
+### Not covered
+- The agreement, change-order and payment PDFs of a sample job carry no SAMPLE line of their own (a sample job's agreement is held for Montana's unset rules, and nothing leaves the app, 310). They price from the frozen quote version, which is labelled.
+
+### Checks
+See the task record.

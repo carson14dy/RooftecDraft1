@@ -173,13 +173,13 @@ const TABLES: TableSpec[] = [
   // counts every company's events, so the export numbers this company's events in order instead (review F14).
   {
     table: "product",
-    sql: `select id, company_id, recipe_line, sku, name, package_unit, coverage, coverage_source, active, idempotency_key, revision, created_at, updated_at
+    sql: `select id, company_id, recipe_line, sku, name, package_unit, coverage, coverage_source, active, idempotency_key, revision, created_at, updated_at, sample
           from product order by created_at, id`,
   },
   {
     table: "price_event",
     sql: `select row_number() over (order by seq) as seq, id, company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref,
-            reason, outcome, idempotency_key, price_import_id, entered_by, entered_at from price_event order by seq`,
+            reason, outcome, idempotency_key, price_import_id, entered_by, entered_at, sample from price_event order by seq`,
   },
   // Quote versions (T12): options, versions with every frozen and lifecycle column, their pins and the customer
   // documents. Money in integer cents, percentages numeric(7,4). The PDF bytes go in quotes/ beside the CSV, each

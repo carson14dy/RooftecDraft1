@@ -65,7 +65,7 @@ export interface World {
   blobDir: string;
   /** Another signed-in member of a company (A14: the General contractor, Sales and the Project manager seats), inserted as the owner's pool does. */
   addMember(companyId: string, role: string, email: string): Promise<Member>;
-  request(member: Member | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
+  request(member: Member | null, method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: any }>;
   /** Sends raw bytes (a photo chunk) with the given headers. */
   send(member: Member | null, method: string, path: string, bytes: Uint8Array, headers: Record<string, string>): Promise<{ status: number; body: any }>;
   /** Fetches raw bytes (a photo original). */
@@ -146,10 +146,10 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
   const { auth } = runtime;
   app.use("/api", runtime.router);
 
-  const raw = async (method: string, path: string, body: unknown, cookie: string | null) => {
+  const raw = async (method: string, path: string, body: unknown, cookie: string | null, extra: Record<string, string> = {}) => {
     const res = await fetch(`${baseURL}${path}`, {
       method,
-      headers: { "content-type": "application/json", origin: baseURL, ...(cookie ? { cookie } : {}) },
+      headers: { "content-type": "application/json", origin: baseURL, ...(cookie ? { cookie } : {}), ...extra },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const textBody = await res.text();
@@ -203,8 +203,8 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
     ownerB,
     blobDir,
     addMember: (companyId, role, email) => member(companyId, role, email),
-    request: async (m, method, path, body) => {
-      const r = await raw(method, path, body, m?.cookie ?? null);
+    request: async (m, method, path, body, headers) => {
+      const r = await raw(method, path, body, m?.cookie ?? null, headers);
       return { status: r.status, body: r.body };
     },
     send: async (m, method, path, bytes, headers) => {
@@ -299,7 +299,7 @@ export async function signIn(world: World, email: string, password: string): Pro
 }
 
 /** A new Project (and Property) for company A or B, made by its Owner/Admin. */
-export async function newProject(world: World, owner: Member, addressLine: string, where: { state?: string; lat?: number; lng?: number } = {}): Promise<{ projectId: string; propertyId: string }> {
+export async function newProject(world: World, owner: Member, addressLine: string, where: { state?: string; lat?: number; lng?: number } = {}, headers: Record<string, string> = {}): Promise<{ projectId: string; propertyId: string }> {
   const r = await world.request(owner, "POST", "/api/projects", {
     idempotencyKey: `project-${randomBytes(8).toString("hex")}`,
     workType: "replacement",
@@ -308,7 +308,7 @@ export async function newProject(world: World, owner: Member, addressLine: strin
     nextActionDue: "2026-11-12",
     // A60a: a property with no point and no state has no area (unknown); a test that needs one says where the property is.
     property: { addressLine, city: "Sioux Falls", ...where },
-  });
+  }, headers);
   if (r.status !== 201) throw new Error(`project: ${r.status} ${JSON.stringify(r.body)}`);
   // A15: the world's Sales member sold the jobs these helpers build, so his quote and agreement reads open (own job); tests of the scope name other sellers.
   if (owner === world.ownerA) await world.pool.query("update project set sold_by = $2 where id = $1", [r.body.project.id, world.estimatorA.userId]);
@@ -345,8 +345,8 @@ export interface BuiltRoof {
  * Builds a roof through the API: a Project by company A's owner, then structures, sections, exclusions, areas,
  * edges and counts by `measurer` (an Owner/Admin or an Estimator). Fails loudly on any refused step.
  */
-export async function buildRoof(world: World, measurer: Member, addressLine: string, spec: RoofSpec, owner: Member = world.ownerA): Promise<BuiltRoof> {
-  const { projectId, propertyId } = await newProject(world, owner, addressLine);
+export async function buildRoof(world: World, measurer: Member, addressLine: string, spec: RoofSpec, owner: Member = world.ownerA, headers: Record<string, string> = {}): Promise<BuiltRoof> {
+  const { projectId, propertyId } = await newProject(world, owner, addressLine, {}, headers);
   // A15: a Sales person who measures a job is its seller, so the quote routes open its amounts to him (own job).
   await world.pool.query(
     "update project set sold_by = $2 where id = $1 and exists (select 1 from membership m where m.user_id = $2 and m.company_id = project.company_id and m.role = 'estimator')",

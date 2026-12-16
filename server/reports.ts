@@ -275,7 +275,6 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     // A stored Payments Read opens payment.read for Sales, the Project manager and the General contractor, but a margin row is the contract less the
     // costs (the permit fee and card fee, W46) and a profit, which the commission lock keeps with the Owner and Admin.
     if (!can(actor, "cost.read") || !canSeeCommission(actor)) throw new HttpError(403, "forbidden", "Your role does not allow this.");
-    const settings = await deps.settingsFor(c);
     const { rows } = await c.query<{ id: string; job_number: number }>(
       `select p.id, p.job_number from project p
         where p.deleted_at is null${noSample(excludeSample(req))} and exists (select 1 from agreement a where a.company_id = p.company_id and a.project_id = p.id and a.state = 'executed')
@@ -283,6 +282,7 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     );
     const jobs = [];
     for (const p of rows) {
+      const settings = await deps.settingsFor(c, p.id);
       const profit = await loadJobProfit(c, p.id);
       // An actual margin: a counted cost line still at "estimated" leaves the direct cost unknown (review round 1).
       const direct = actualDirectCost(profit.costs.direct, costViews(profit.inputs, p.id).lines.map((l) => l.latest));

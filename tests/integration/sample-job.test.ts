@@ -123,9 +123,9 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect(got.photos?.result, JSON.stringify(steps)).toBe("added 57");
     // The photos that show an inspection line or the sample finding are linked to it through the inspection route: 10 line links and 6 finding links.
     expect(got.photo_links, JSON.stringify(steps)).toMatchObject({ result: "added 16" });
-    // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown and the app refuses to
-    // approve it: the version stays a draft, the step is held with the app's own reason, and no price is invented.
-    expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "total_unknown" });
+    // Sample 2c (Carson, 2026-12-16): a sample job prices from the SAMPLE settings (migration 312), so its direct-rate total is known and the quote is approved
+    // (heading "SAMPLE prices: not a real quote"). Its material lines stay unknown until the sample price book is made (ensureSamplePriceBook): no price is invented.
+    expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "added, approved" });
     // Montana's agreement rules are unset, so the real preview route refuses.
     expect(got.agreement).toMatchObject({ result: "held", reason: "rule_set_unknown" });
     // The steps a Missoula job can reach, each through the real route; everything past the agreement is held with the agreement's own reason.
@@ -149,7 +149,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
 
     // A measured measurement exists, and the quote is approved.
     expect((await q("select count(*)::int as n from measurement where project_id = $1 and label = 'measured'", [p.id]))[0].n).toBeGreaterThan(0);
-    expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["draft"]);
+    expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["approved"]);
     const perStage = Object.fromEntries((await q("select stage, count(*)::int as n from photo where project_id = $1 and state = 'synced' group by stage", [p.id])).map((r) => [r.stage, r.n]));
     expect(perStage).toEqual({ before_work: 9, inspection: 15, decking_repairs: 5, underlayment_flashing: 5, finished_cleanup: 23 });
     // Each photo's capture time is the fixed first visit plus its captureDay (0, 1 or 2 days).
@@ -159,8 +159,8 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect(links.reduce((n, r) => n + r.n, 0)).toBe(16);
     expect(links.filter((r) => r.finding).reduce((n, r) => n + r.n, 0)).toBe(6);
     const quoted = (await q("select total_cents, total_unknown_reason from estimate_version where project_id = $1", [p.id]))[0];
-    expect(quoted.total_cents, JSON.stringify(quoted)).toBeNull();
-    expect(typeof quoted.total_unknown_reason).toBe("string");
+    expect(quoted.total_cents, JSON.stringify(quoted)).not.toBeNull();
+    expect(quoted.total_unknown_reason).toBeNull();
     console.log("SAMPLE QUOTE", JSON.stringify(quoted));
     // The job number sequence of the real jobs is untouched, and no real record is a sample.
     expect((await q("select count(*)::int as n from project where sample")) [0].n).toBe(1);
@@ -270,7 +270,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
       // The runtime of the world has no owner pool for the storm step: the command passes its own.
       const added = (await run("add")) as { status: string; projectId: string; steps: Array<{ step: string; result: string }> };
       expect(added.status).toBe("added");
-      expect(added.steps.find((s) => s.step === "quote")).toMatchObject({ result: "held", reason: "total_unknown" });
+      expect(added.steps.find((s) => s.step === "quote")).toMatchObject({ result: "added, approved" });
       expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(1);
       expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
       expect(((await run("add")) as { status: string }).status).toBe("already_added");

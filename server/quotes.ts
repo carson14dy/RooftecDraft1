@@ -477,15 +477,21 @@ async function outOfDateFlags(c: pg.PoolClient, rows: readonly VersionRow[], set
   if (need.length === 0) return flags;
   const { rows: stored } = await c.query<{ id: string; snapshot_json: string }>("select id, snapshot_json from estimate_version where id = any($1::uuid[])", [need.map((r) => r.id)]);
   const snapshots = new Map(stored.map((s) => [s.id, snapshotFromCanonical(s.snapshot_json)]));
-  const liveSettings = await settingsFor(c);
+  // Per project: a sample job's live settings and prices are the SAMPLE ones, a real job's never are (sample 2c).
+  const liveSettingsOf = new Map<string, EngineSettings>();
   const lives = new Map<string, Awaited<ReturnType<typeof loadPricingInputs>>>();
   const nowMs = BigInt(Date.now());
   for (const r of need) {
     const snapshot = snapshots.get(r.id)!;
-    let live = lives.get(snapshot.meta.propertyId);
+    let live = lives.get(r.project_id);
     if (live === undefined) {
-      live = await loadPricingInputs(c, snapshot.meta.propertyId, nowMs);
-      lives.set(snapshot.meta.propertyId, live);
+      live = await loadPricingInputs(c, r.project_id, snapshot.meta.propertyId, nowMs);
+      lives.set(r.project_id, live);
+    }
+    let liveSettings = liveSettingsOf.get(r.project_id);
+    if (liveSettings === undefined) {
+      liveSettings = await settingsFor(c, r.project_id);
+      liveSettingsOf.set(r.project_id, liveSettings);
     }
     const result = quoteOutOfDate(snapshot, {
       sections: live.input.sections.map((s) => ({ id: s.id, revision: live.sectionRevisions.get(s.id) ?? 1, measurementIds: s.measurementIds })),
@@ -571,8 +577,9 @@ export async function customerContext(
     state: string | null;
     postal_code: string | null;
     contact_name: string | null;
+    sample: boolean;
   }>(
-    `select co.name as company_name, pr.address_line, pr.unit, pr.city, pr.state, pr.postal_code,
+    `select p.sample, co.name as company_name, pr.address_line, pr.unit, pr.city, pr.state, pr.postal_code,
             (select ct.name from project_contact pc join contact ct on ct.company_id = pc.company_id and ct.id = pc.contact_id
               where pc.company_id = p.company_id and pc.project_id = p.id and pc.is_primary order by pc.created_at, pc.id limit 1) as contact_name
        from project p
@@ -592,6 +599,7 @@ export async function customerContext(
     propertyText: address === null ? null : record(address, "property record"),
     preparedFor: r.contact_name === null ? null : record(r.contact_name, "primary project contact"),
     versionNumber: version.number,
+    ...(r.sample ? { samplePrices: true } : {}),
     reference: version.id,
     dated,
     validUntil,
@@ -682,7 +690,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         where a.project_id = $1 and a.state = 'executed' order by a.executed_at desc, a.id limit 1`,
       [project.id],
     );
-    const settings = rootSnapshot.rows[0] ? snapshotFromCanonical(rootSnapshot.rows[0].snapshot_json).settings : await settingsFor(c);
+    const settings = rootSnapshot.rows[0] ? snapshotFromCanonical(rootSnapshot.rows[0].snapshot_json).settings : await settingsFor(c, project.id);
     const { rows: opts } = await c.query<{ id: string; position: number; name: string; created_at: Date }>(
       "select id, position, name, created_at from estimate_option where project_id = $1 order by position",
       [project.id],
@@ -758,8 +766,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   // nothing. A version with an unknown total is still created: finalizing needs no acknowledgment (FX06).
   api.post("/projects/:id/quote-versions", route("estimate.prepare", async (req, actor, c) => {
     // A new version reads the settings as they are now; a version already made keeps the ones it froze (A18).
-    let settings = await settingsFor(c);
     const project = await getProjectRef(c, idParam(req));
+    let settings = await settingsFor(c, project.id);
     const body = obj(req.body);
     const key = idempotency(body);
     const r = parsePrepare(project.id, body);
@@ -833,7 +841,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     // (4) Freeze and price from the snapshot alone.
     const nowMs = BigInt(Date.now());
     const at = new Date(Number(nowMs)).toISOString();
-    const live = await loadPricingInputs(c, project.property_id, nowMs);
+    const live = await loadPricingInputs(c, project.id, project.property_id, nowMs);
     const sections: SnapshotSection[] = live.input.sections.map(({ draft: _draft, ...rest }) => ({ ...rest, revision: live.sectionRevisions.get(rest.id) ?? 1 }));
     const structures: SnapshotStructure[] = live.input.structures.map((st) => ({ ...st, revision: live.structureRevisions.get(st.id) ?? 1 }));
     const products: Partial<Record<RecipeLineKey, SnapshotProduct>> = {};

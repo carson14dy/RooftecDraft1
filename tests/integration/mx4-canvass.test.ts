@@ -141,14 +141,17 @@ describe.skipIf(!hasDatabase)("canvassing (MX4)", () => {
     const rev = list.body.territories.find((x: { id: string }) => x.id === t.body.id).revision;
     expect((await w.request(w.ownerA, "PATCH", `/api/territories/${t.body.id}`, { revision: rev, retired: true })).status).toBe(200);
     // Gates 3: a retired territory warns, and the edit goes through once acknowledged (migration 364).
-    const edit = { revision: rev + 1, name: "Again", retired: true }; // a PATCH without retired:true would bring it back
+    const retiredAt = (await w.pool.query("select retired_at from territory where id = $1", [t.body.id])).rows[0].retired_at;
+    const edit = { revision: rev + 1, name: "Again" }; // left out, retired keeps the territory retired (review, 2026-12-16)
     const warned = await w.request(w.ownerA, "PATCH", `/api/territories/${t.body.id}`, edit);
     expect([warned.status, warned.body.error]).toEqual([409, "acknowledge_required"]);
     expect(warned.body.warnings.map((x: { key: string }) => x.key)).toEqual(["canvass.edit_retired_territory"]);
     expect((await w.pool.query("select name from territory where id = $1", [t.body.id])).rows[0].name).toBe("North test");
     const fixed = await w.request(w.ownerA, "PATCH", `/api/territories/${t.body.id}`, { ...edit, acknowledge: [warned.body.warnings[0].fingerprint] });
     expect(fixed.status, JSON.stringify(fixed.body)).toBe(200);
-    expect((await w.pool.query("select name from territory where id = $1", [t.body.id])).rows[0].name).toBe("Again");
+    const after = (await w.pool.query("select name, retired_at from territory where id = $1", [t.body.id])).rows[0];
+    expect(after.name).toBe("Again");
+    expect(after.retired_at).toEqual(retiredAt); // still retired, at its first retired time
     expect((await w.pool.query("select warning_key from warning_ack where subject_id = $1", [t.body.id])).rows).toEqual([{ warning_key: "canvass.edit_retired_territory" }]);
     expect((await w.request(w.estimatorA, "GET", "/api/territories")).body.territories.map((x: { id: string }) => x.id)).not.toContain(t.body.id);
   });

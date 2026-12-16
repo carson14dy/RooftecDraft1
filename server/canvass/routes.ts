@@ -465,8 +465,17 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     const name = b.name === undefined ? t.name : typeof b.name === "string" && b.name.trim() && b.name.trim().length <= 80 ? printable(b.name.trim(), "name") : null;
     if (name === null) throw new HttpError(400, "invalid", "name is 1 to 80 characters.");
     const assignedTo = b.assignedTo === undefined ? t.assigned_to : membershipField(b.assignedTo, "assignedTo");
-    const retire = b.retired === true;
-    await c.query("update territory set name = $2, assigned_to = $3, retired_at = case when $4 then now() else null end where id = $1", [id, name, assignedTo, retire]);
+    // Left out, `retired` keeps the territory as it is; a retired one that stays retired keeps its first retired time (review, 2026-12-16).
+    const retire = b.retired === undefined ? t.retired_at !== null : b.retired === true;
+    try {
+      await c.query(
+        "update territory set name = $2, assigned_to = $3, retired_at = case when $4 then coalesce(retired_at, now()) else null end where id = $1",
+        [id, name, assignedTo, retire],
+      );
+    } catch (e) {
+      if ((e as { code?: string }).code === "23505") throw new HttpError(409, "duplicate_name", "Another active territory has this name. Rename one of them first.");
+      throw e;
+    }
     return { body: { id, retired: retire } };
   }));
 

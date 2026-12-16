@@ -19,7 +19,7 @@ import { frameValues, projectTabHref, todayIn, TRACK, wordOf } from "../../../sh
 import type { Entry } from "../../property/values";
 import type { Bag } from "../../../ui/runtime";
 import { headSourceWord, type JobHead, type Load } from "../overview/data";
-import { repinKeys } from "./repin-keys";
+import { repinKeys, speedNote } from "./repin-keys";
 import { t, tp } from "./words";
 
 // ---------- the live input: GET /projects/:id (server/projects.ts; the A29 engine adds `may`, the names and the seller's name) ----------
@@ -322,7 +322,7 @@ function frameOf(i: LeadInput, head: LeadHead): Bag {
   const retired = head.status === "retired";
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   return frameValues({
-    jobId: i.jobId, jobNumber: head.jobNumber, address,
+    sample: head.sample === true, jobId: i.jobId, jobNumber: head.jobNumber, address,
     sub: [head.jobNumber, wordOf(head.work_type), sourceLabel(head) ? tp("Source: {1}", sourceLabel(head)) : ""],
     step: { id: retired ? "lost-dead" : step.id, label: retired ? "Lost & Dead" : step.label },
     accountable: step.accountable ?? null, next: step.next ?? null, due: step.due ?? null,
@@ -456,7 +456,7 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   // ---- First contact (speed to lead, the timer and its result, is held: G4)
   const inq = stamp(h.inquiry_received_at, zone);
   const first = stamp(h.first_contact_at, zone);
-  Object.assign(out, { pgSp: { inq: inq || t("not recorded"), first, hasFirst: !!first, waiting: false, none: !first, chip: "", hasChip: false, chipCls: "kit-pill is-sent", waitAria: "", callNow: false } });
+  Object.assign(out, { pgSp: { inq: inq || t("not recorded"), first, hasFirst: !!first, waiting: false, none: !first, chip: "", hasChip: false, chipCls: "kit-pill is-sent", waitAria: "", callNow: false }, pgSpNote: speedNote(zone) });
 
   // ---- The visit card (the visit's kind and outcomes are held: G9)
   const visits = [...(h.appointments ?? [])].sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1));

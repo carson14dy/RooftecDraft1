@@ -61,17 +61,21 @@ const lock = (actor: Actor): void => {
   if (!canSeeCommission(actor)) throw new HttpError(403, "forbidden", "Your role does not allow this.");
 };
 
+/** A sample job stays out of a report unless the request asks (includeSample=1). A literal: no query's parameter list changes. */
+const noSample = (ex: boolean): string => (ex ? " and not p.sample" : "");
+const excludeSample = (req: express.Request): boolean => req.query.includeSample !== "1";
+
 const NO_SELLER = "No seller recorded";
 
 interface ApprovedRow { sold_by: string | null; lead_source: string; accepted: boolean }
 
 /** The quotes report's "job": a project with an approved quote, dated by its first approval (min, so a later root version never moves it); sold_by is the current seller. */
-async function approvedJobs(c: pg.PoolClient, zone: string, p: { from: string | null; to: string | null }): Promise<ApprovedRow[]> {
+async function approvedJobs(c: pg.PoolClient, zone: string, p: { from: string | null; to: string | null }, ex: boolean): Promise<ApprovedRow[]> {
   const { rows } = await c.query<ApprovedRow>(
     `select p.sold_by, ${SOURCE_KEY_SQL} as lead_source,
             exists (select 1 from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.state = 'accepted') as accepted
        from project p ${SOURCE_JOIN_SQL}
-      where p.company_id = app_company_id() and p.deleted_at is null
+      where p.company_id = app_company_id() and p.deleted_at is null${noSample(ex)}
         and exists (select 1 from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.approved_at is not null)
         and ${inPeriod("(select min(v.approved_at) from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.approved_at is not null)")}`,
     [zone, p.from, p.to],
@@ -84,7 +88,7 @@ export function registerCountReports(api: express.Router, route: Route): void {
     lock(actor);
     const p = periodOf(req.query);
     const { timeZone } = await hoursOf(c);
-    const jobs = await approvedJobs(c, timeZone, p);
+    const jobs = await approvedJobs(c, timeZone, p, excludeSample(req));
 
     const members = (await c.query<{ user_id: string; role: string; revoked: boolean; joined: Date; name: string }>(
       `select m.user_id, m.role::text as role, m.revoked_at is not null as revoked, m.created_at as joined, n.name
@@ -125,7 +129,7 @@ export function registerCountReports(api: express.Router, route: Route): void {
     const { timeZone } = await hoursOf(c);
     const { rows } = await c.query<{ reason: RetirementReason }>(
       `select p.retirement_reason::text as reason from project p
-        where p.company_id = app_company_id() and p.status = 'retired' and p.deleted_at is null and p.retirement_reason <> 'completed' and ${inPeriod("p.retired_at")}`,
+        where p.company_id = app_company_id() and p.status = 'retired' and p.deleted_at is null and p.retirement_reason <> 'completed'${noSample(excludeSample(req))} and ${inPeriod("p.retired_at")}`,
       [timeZone, p.from, p.to],
     );
     const order = (Object.keys(RETIREMENT_REASONS) as RetirementReason[]).filter((r) => r !== "completed");
@@ -141,7 +145,7 @@ export function registerCountReports(api: express.Router, route: Route): void {
       `select ${SOURCE_KEY_SQL} as lead_source,
               exists (select 1 from agreement a where a.company_id = p.company_id and a.project_id = p.id and a.executed_at is not null) as is_job
          from project p ${SOURCE_JOIN_SQL}
-        where p.company_id = app_company_id() and p.deleted_at is null and ${inPeriod("p.created_at")}`,
+        where p.company_id = app_company_id() and p.deleted_at is null${noSample(excludeSample(req))} and ${inPeriod("p.created_at")}`,
       [timeZone, p.from, p.to],
     );
     const list = await loadLeadSources(c);

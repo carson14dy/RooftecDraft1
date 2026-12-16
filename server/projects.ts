@@ -131,7 +131,7 @@ const PROJECT_COLUMNS = `p.id, p.property_id, p.work_type, p.repeat_of, p.lead_s
   p.lead_class_reason, p.accountable_user_id, p.next_action, to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due,
   p.job_number, p.sales_language, p.inquiry_received_at, p.first_contact_at, p.retirement_reason, p.retired_at, p.revision,
   pr.address_line, pr.unit, pr.city,
-  coalesce((select a.time_zone from area a where a.id = p.area_id), (select time_zone from company)) as time_zone`;
+  coalesce((select a.time_zone from area a where a.id = p.area_id), (select time_zone from company)) as time_zone, p.sample`;
 
 const withStep = <T extends { id: string; job_number: number }>(rows: T[], steps: Map<string, Step>) =>
   rows.map((r) => ({ ...r, jobNumber: formatJobNumber(r.job_number), step: steps.get(r.id)! }));

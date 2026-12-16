@@ -63,14 +63,18 @@ type Route = (action: Action, handler: Handler) => express.RequestHandler;
 interface InvoicedAgreement { agreementId: string; versionId: string; projectId: string; jobNumber: number; invoices: Array<{ kind: InstallmentKind; ageDays: number }> }
 
 /** Executed agreements with an invoice, on jobs that are not deleted. */
-async function invoicedAgreements(c: pg.PoolClient): Promise<InvoicedAgreement[]> {
+/** SQL that leaves a sample job's money out of a total unless the request asks for it (includeSample=1). A literal: no query's parameter list changes. */
+const noSample = (ex: boolean): string => (ex ? " and not p.sample" : "");
+const excludeSample = (req: express.Request): boolean => req.query.includeSample !== "1";
+
+async function invoicedAgreements(c: pg.PoolClient, ex: boolean): Promise<InvoicedAgreement[]> {
   const { rows } = await c.query<{ agreement_id: string; version_id: string; project_id: string; job_number: number; kind: InstallmentKind; age_days: number }>(
     `select a.id as agreement_id, a.version_id, p.id as project_id, p.job_number, d.installment_kind as kind,
             ((now() at time zone a.time_zone)::date - (d.created_at at time zone a.time_zone)::date)::int as age_days
        from payment_document d
        join agreement a on a.company_id = d.company_id and a.id = d.agreement_id
        join project p on p.company_id = a.company_id and p.id = a.project_id
-      where d.kind = 'invoice' and a.state = 'executed' and p.deleted_at is null
+      where d.kind = 'invoice' and a.state = 'executed' and p.deleted_at is null${noSample(ex)}
       order by p.job_number, d.installment_kind`,
   );
   const out = new Map<string, InvoicedAgreement>();
@@ -97,10 +101,10 @@ async function receivableOf(c: pg.PoolClient, a: InvoicedAgreement): Promise<Ret
 
 const cents = (m: Maybe<bigint>): { known: boolean; cents: string | null; reason?: string } => (m.known ? { known: true, cents: m.value.toString() } : { known: false, cents: null, reason: m.reason });
 
-async function receivables(c: pg.PoolClient) {
+async function receivables(c: pg.PoolClient, ex: boolean) {
   const jobs = [];
   let sum: Maybe<bigint> = { known: true, value: 0n };
-  for (const a of await invoicedAgreements(c)) {
+  for (const a of await invoicedAgreements(c, ex)) {
     const r = await receivableOf(c, a) ?? { total: unknown(LEDGER_UNREADABLE), installments: a.invoices.map((i) => ({ kind: i.kind, balance: unknown(LEDGER_UNREADABLE) })) };
     jobs.push({
       jobId: a.projectId,
@@ -135,7 +139,7 @@ interface CpaRow {
   mode: LedgerMode | null; payer_type: string | null; tender: string | null; reference: string | null; amount: string;
 }
 
-async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<{ csv: string; count: number }> {
+async function cpaExport(c: pg.PoolClient, from: string, to: string, ex: boolean): Promise<{ csv: string; count: number }> {
   const { rows } = await c.query<CpaRow>(
     `select job_number, deleted, state, installment, row_kind, event_date, mode, payer_type, tender, reference, amount, id from (
        select p.job_number, p.deleted_at is not null as deleted, a.state::text as state,
@@ -145,14 +149,14 @@ async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<{ 
          from payment_event e
          join agreement a on a.company_id = e.company_id and a.id = e.agreement_id
          join project p on p.company_id = a.company_id and p.id = a.project_id
-        where e.company_id = app_company_id() and e.occurred_on between $1::date and $2::date
+        where e.company_id = app_company_id() and e.occurred_on between $1::date and $2::date${noSample(ex)}
        union all
        select p.job_number, p.deleted_at is not null, a.state::text, d.installment_kind::text, 'credit_memo',
               to_char((d.created_at at time zone a.time_zone)::date, 'YYYY-MM-DD'), null, null, null, null, d.amount_cents::text, d.id::text
          from payment_document d
          join agreement a on a.company_id = d.company_id and a.id = d.agreement_id
          join project p on p.company_id = a.company_id and p.id = a.project_id
-        where d.company_id = app_company_id() and d.kind = 'credit_memo' and (d.created_at at time zone a.time_zone)::date between $1::date and $2::date
+        where d.company_id = app_company_id() and d.kind = 'credit_memo' and (d.created_at at time zone a.time_zone)::date between $1::date and $2::date${noSample(ex)}
      ) x order by event_date, job_number, id`,
     [from, to],
   );
@@ -178,7 +182,7 @@ interface AccrualRow {
  * ones only feed the balances), turned into rows by the domain's buildAccrualRows. An invoice's amount is its installment's on the invoice's own
  * schedule; a day is the agreement's local day (as the credit memos on the cash basis). The cash export above is not touched.
  */
-async function accrualExport(c: pg.PoolClient, from: string, to: string): Promise<{ csv: string; count: number }> {
+async function accrualExport(c: pg.PoolClient, from: string, to: string, ex: boolean): Promise<{ csv: string; count: number }> {
   const { rows } = await c.query<AccrualRow>(
     `select 'payment' as type, e.id::text as id, p.job_number, p.deleted_at is not null as deleted, a.state::text as state, to_char(e.occurred_on, 'YYYY-MM-DD') as date,
             a.id::text as grp, payment_event_installment(e.company_id, e.id)::text as installment, e.kind::text as kind, e.capability_mode::text as mode,
@@ -186,7 +190,7 @@ async function accrualExport(c: pg.PoolClient, from: string, to: string): Promis
        from payment_event e
        join agreement a on a.company_id = e.company_id and a.id = e.agreement_id
        join project p on p.company_id = a.company_id and p.id = a.project_id
-      where e.company_id = app_company_id() and e.occurred_on <= $1::date
+      where e.company_id = app_company_id() and e.occurred_on <= $1::date${noSample(ex)}
      union all
      select case d.kind when 'invoice' then 'invoice' else 'credit_memo' end, d.id::text, p.job_number, p.deleted_at is not null, a.state::text,
             to_char((d.created_at at time zone a.time_zone)::date, 'YYYY-MM-DD'), a.id::text, d.installment_kind::text, null, null, null, null, null,
@@ -195,14 +199,14 @@ async function accrualExport(c: pg.PoolClient, from: string, to: string): Promis
        from payment_document d
        join agreement a on a.company_id = d.company_id and a.id = d.agreement_id
        join project p on p.company_id = a.company_id and p.id = a.project_id
-      where d.company_id = app_company_id() and d.kind in ('invoice', 'credit_memo') and (d.created_at at time zone a.time_zone)::date <= $1::date
+      where d.company_id = app_company_id() and d.kind in ('invoice', 'credit_memo') and (d.created_at at time zone a.time_zone)::date <= $1::date${noSample(ex)}
      union all
      select 'supplier', s.id::text, p.job_number, p.deleted_at is not null, a.state::text, to_char(s.occurred_on, 'YYYY-MM-DD'), o.id::text, null, s.kind, null, null, null, null, s.amount_cents::text
        from supplier_cost_event s
        join material_order o on o.company_id = s.company_id and o.id = s.order_id
        join agreement a on a.company_id = o.company_id and a.id = o.agreement_id
        join project p on p.company_id = o.company_id and p.id = o.project_id
-      where s.company_id = app_company_id() and s.occurred_on <= $1::date`,
+      where s.company_id = app_company_id() and s.occurred_on <= $1::date${noSample(ex)}`,
     [to],
   );
   const events: AccrualEvent[] = rows.map((r): AccrualEvent => {
@@ -233,7 +237,7 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     const basis = req.query.basis;
     if (basis !== undefined && basis !== "cash" && basis !== "accrual") throw new HttpError(400, "invalid", "basis is cash or accrual.");
     const accrual = basis === "accrual";
-    const { csv, count } = accrual ? await accrualExport(c, from, to) : await cpaExport(c, from, to);
+    const { csv, count } = accrual ? await accrualExport(c, from, to, excludeSample(req)) : await cpaExport(c, from, to, excludeSample(req));
     await c.query(
       `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after)
        values (app_company_id(), app_user_id(), 'export', 'export', $1, $2)`,
@@ -247,16 +251,16 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
   }));
 
   // Per-job rows follow payment.read (Owner/Admin; a stored Payments Read opens them). The company sum is added only when the revenue switch is on for the actor.
-  api.get("/receivables/by-job", route("payment.read", async (_req, actor, c) => {
-    const { jobs, sum } = await receivables(c);
+  api.get("/receivables/by-job", route("payment.read", async (req, actor, c) => {
+    const { jobs, sum } = await receivables(c, excludeSample(req));
     const body: Record<string, unknown> = { jobs };
     if (await revenueTotalsOn(c, actor.role)) body.outstandingTotal = cents(sum);
     return { body };
   }));
 
-  api.get("/receivables/unpaid-by-age", route("payment.read", async (_req, _actor, c) => {
+  api.get("/receivables/unpaid-by-age", route("payment.read", async (req, _actor, c) => {
     const ages: number[] = [];
-    for (const a of await invoicedAgreements(c)) {
+    for (const a of await invoicedAgreements(c, excludeSample(req))) {
       const r = await receivableOf(c, a);
       for (const inv of a.invoices) {
         const bal = r ? r.installments.find((i) => i.kind === inv.kind)!.balance : unknown(LEDGER_UNREADABLE);
@@ -267,14 +271,14 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
   }));
 
   // A48a R2: margin by job, Owner/Admin only (payment.read, cost.read and the commission lock; review rounds 2 and 3). No company sum. A job is listed when it is not deleted and has an executed agreement.
-  api.get("/margin/by-job", route("payment.read", async (_req, actor, c) => {
+  api.get("/margin/by-job", route("payment.read", async (req, actor, c) => {
     // A stored Payments Read opens payment.read for Sales, the Project manager and the General contractor, but a margin row is the contract less the
     // costs (the permit fee and card fee, W46) and a profit, which the commission lock keeps with the Owner and Admin.
     if (!can(actor, "cost.read") || !canSeeCommission(actor)) throw new HttpError(403, "forbidden", "Your role does not allow this.");
     const settings = await deps.settingsFor(c);
     const { rows } = await c.query<{ id: string; job_number: number }>(
       `select p.id, p.job_number from project p
-        where p.deleted_at is null and exists (select 1 from agreement a where a.company_id = p.company_id and a.project_id = p.id and a.state = 'executed')
+        where p.deleted_at is null${noSample(excludeSample(req))} and exists (select 1 from agreement a where a.company_id = p.company_id and a.project_id = p.id and a.state = 'executed')
         order by p.job_number`,
     );
     const jobs = [];

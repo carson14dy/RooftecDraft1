@@ -10,7 +10,8 @@ import { type Auth, hasEndedAccess, signInPoolOf, inviteUser, endNonOwnerSession
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, latestDisk, recentBackups, recentRestoreChecks } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
-import { withTenant } from "./db";
+import { getOwnerPool, withTenant } from "./db";
+import { registerSampleJobRoutes } from "./sample-job-routes";
 import type { RequestPool } from "./db-logins";
 import { registerDraftQuoteRoutes, resolveEngineSettings } from "./draft-quote";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
@@ -94,6 +95,8 @@ export interface ApiOptions {
   paymentSeams?: PaymentSeams;
   /** Tests only: a recorded synthetic City layer (fetch and layer addresses, A15c); refused under NODE_ENV=production. No test calls the City. */
   city?: CityDeps;
+  /** The owner's pool, for the one write the request login cannot make: the sample job's storm report (server/sample-job.ts). Default: the server's own (DATABASE_URL). */
+  ownerPool?: pg.Pool;
 }
 
 export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {}): express.Router {
@@ -155,7 +158,10 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
         // Owner-only mode: a live session that is not the Owner's is refused with its own reason (the screens show "Access ended").
         if (!found && (await endNonOwnerSession(auth, headers))) throw new HttpError(401, "unauthenticated", OWNER_ONLY_MESSAGE, { reason: "owner_only" });
         const actor = authorize(found, action);
+        // Sample 2: the Owner/Admin's Add sets the transaction-local tag the roots' triggers read (migration 310). Nothing else sets it.
+        const sampleAdd = actor.role === "owner_admin" && req.headers["x-rooftec-sample"] === "add";
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+          if (sampleAdd) await c.query("select set_config('rooftec_sample.add', 'on', true)");
           const scope = await jobScopeFor(c, actor, action, req, "strip"); // A15: own jobs and assigned jobs, before the handler runs
           const answer = await handler(req, actor, c);
           // A stripped answer says so in one field the screens read, so none guesses from a missing key.
@@ -202,6 +208,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- service areas (A60a) ----------
   registerAreaRoutes(api, route);
+  registerSampleJobRoutes(api, route, { db, auth, blobs, ownerPool: () => options.ownerPool ?? getOwnerPool() }); // sample 2: Add and Remove sample job (Settings, Owner/Admin)
   registerStormImportRoutes(api, route, { db });
 
   // ---------- settings and custom prices (A18) ----------

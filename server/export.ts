@@ -97,7 +97,7 @@ const TABLES: TableSpec[] = [
     table: "property",
     sql: `select id, company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit,
             st_y(location::geometry) as latitude, st_x(location::geometry) as longitude, location_source, location_label,
-            city_source_id, city_source_at, building_id, area_id, revision, created_at, updated_at, retain_until
+            city_source_id, city_source_at, building_id, area_id, revision, created_at, updated_at, retain_until, sample
           from property order by created_at, id`,
   },
   // Watched past-customer addresses, their append-only events and the storm-day notices sent (A41, migration 150); no name, contact or amount.
@@ -128,14 +128,14 @@ const TABLES: TableSpec[] = [
           from roof_history_entry order by year, created_at, id`,
   },
   { table: "roof_history_source", sql: "select id, company_id, entry_id, kind, given_by, claim, evidence, created_at from roof_history_source order by created_at, id" },
-  { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until, merged_into, merged_by, merged_at, stop_call_at, stop_call_by, stop_text_at, stop_text_by, stop_email_at, stop_email_by from contact order by created_at, id" },
+  { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until, merged_into, merged_by, merged_at, stop_call_at, stop_call_by, stop_text_at, stop_text_by, stop_email_at, stop_email_by, sample from contact order by created_at, id" },
   { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, consent_recorded_by, consent_recorded_at, revision, created_at from contact_point order by created_at, id" },
   {
     table: "project",
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, job_number,
             inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by, sales_language,
-            deleted_at, deleted_by, delete_note, area_id, rule_set_key,
+            deleted_at, deleted_by, delete_note, area_id, rule_set_key, sample,
             lead_source as lead_source_key
           from project order by created_at, id`,
   },

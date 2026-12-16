@@ -121,6 +121,7 @@ An answer that carries a customer amount also needs the person's Customer amount
 
 **Sign-in lockout (owner 9, 2026-12-14, Carson).**
 - **`signin.locks`:** seeing the sign-in locks (too many wrong passwords) and clearing them (`GET /api/account/sign-in-locks`, `POST /api/account/sign-in-locks/clear`). The Owner or an Admin only; it sits in no access-table area and no extra, so no stored change, added permission or grant opens it (like `studio.import`). The clear writes one audit row naming the person. The server's `clear-sign-in-locks` command does the same for an Owner who is locked out.
+- **`sample.manage`:** adding and removing the plainly labelled SAMPLE Missoula job (`GET`, `POST` and `DELETE /api/sample-job`; the server's `sample-add` and `sample-remove` commands). The Owner or an Admin only; it sits in no access-table area and no extra, so no stored change, added permission or grant opens it (like `signin.locks`). Add makes the job through the app's own API as that person, so every other action keeps its own check.
 
 **Roof Layer Studio intake (draft 1, 2026-12-10, Carson).**
 - **`studio.import`:** previewing and saving a studio project file on a job. The Owner or an Admin only; it sits in no access-table area and no extra, so no stored change, added permission or grant opens it (like `index.manage`).

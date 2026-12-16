@@ -207,7 +207,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   // ---- the frame
   const squaresMeasured = o.sections.filter((s) => s.measured && s.squares !== null).reduce((n, s) => n + Number(s.squares), 0);
   const frame = frameValues({
-    jobId, jobNumber, address,
+    sample: head.sample === true, jobId, jobNumber, address,
     sub: [jobNumber, wordOf(head.work_type), o.funding ? `Funding: ${o.funding}` : "", o.sections.some((s) => s.measured) ? tp("{1} squares measured", squaresMeasured.toFixed(2)) : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: retired ? "lost-dead" : o.step.id, label: retired ? "Lost & Dead" : o.step.label },
     accountable: o.step.accountable?.name ?? null,
@@ -241,7 +241,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     return {
       id: r.id, word: r.word, block: r.block, pre: cap(r.text), post: "", chip: false, p: null, hasP: !!r.who, noP: !r.who, init: r.who ? initialsOf(roleWord(r.who)) : "", av: PLAIN_AVATAR, who: r.who ? roleWord(r.who) : "",
       cls: "pg-rail-r" + (r.block ? " is-block" : ""), wcls: "pg-rw" + (r.block ? " is-block" : ""), link: tabKey !== "overview" && mayOpen(tabKey), read: false, readLabel: "",
-      chipBtn: false, chipTxt: false, whoLine: r.who ? `, for ${roleWord(r.who)}` : ", no one needs to act", href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
+      chipBtn: false, chipTxt: false, whoLine: r.who ? tp(", for {1}", roleWord(r.who)) : t(", no one needs to act"), href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
     };
   });
   const blocking = o.railCount;

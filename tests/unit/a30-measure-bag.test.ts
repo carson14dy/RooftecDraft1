@@ -193,7 +193,7 @@ describe("locked after acceptance", () => {
       pgLock: true, pgLiveCards: false, pgEditOn: false, pgLockMoney: true, pgLockTotal: "22.80 billable squares", pgLockPrice: "$8,436.00", pgLockQT: "Open Quote v2",
       pgLockLine: "Measured values behind version 2 are locked. A change goes through a change order.", pgLockFind: "Measurements are frozen in accepted Quote v2. A change makes a change order.",
     });
-    expect(b.pgLockRows).toEqual([{ name: "Main roof", pitch: "6.00/12", sq: "14.60", price: "$5,402.00" }, { name: "Garage", pitch: "4.00/12", sq: "8.20", price: "$3,034.00" }]);
+    expect(b.pgLockRows).toEqual([{ name: "Main roof", pitch: "6.00/12", sq: "14.60", how: "", price: "$5,402.00" }, { name: "Garage", pitch: "4.00/12", sq: "8.20", how: "", price: "$3,034.00" }]);
     // No section edit, add, answer or edge control on the lock card.
     expect(b).toMatchObject({ pgColAct: false, pgSecBtns: false, pgSecAddOn: false, pgCanAnswer: false, pgWasteBtn: false });
   });
@@ -214,7 +214,7 @@ describe("locked after acceptance", () => {
     const l = { ...LOCKED, sections: [{ ...LOCKED.sections[0]!, scope: "in" as const }, { ...LOCKED.sections[1]!, scope: "out" as const, squares: ok("8.20"), customerPrice: no("not priced: excluded from the scope") }] };
     const b = bag({}, { inspection: body({ locked: l }) });
     expect(b.pgLockTotal).toBe("14.60 billable squares"); // not 22.80
-    expect(b.pgLockRows).toEqual([{ name: "Main roof", pitch: "6.00/12", sq: "14.60", price: "$5,402.00" }, { name: "Garage", pitch: "4.00/12", sq: "not in this scope", price: "not in this scope" }]);
+    expect(b.pgLockRows).toEqual([{ name: "Main roof", pitch: "6.00/12", sq: "14.60", how: "", price: "$5,402.00" }, { name: "Garage", pitch: "4.00/12", sq: "not in this scope", how: "", price: "not in this scope" }]);
     // A reader without the amounts still sees the section marked (the squares cell), and no price.
     const gc = { ...l, sections: l.sections.map(({ customerPrice: _c, ...s }) => s), total: undefined };
     const g = bag({ role: "general_contractor" }, { inspection: body({ locked: gc as never, amounts: false }) });

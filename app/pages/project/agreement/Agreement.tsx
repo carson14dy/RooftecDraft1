@@ -20,6 +20,7 @@ import { LateCancellation } from "./LateCancellation";
 import { SendPanel } from "./Send";
 import type { HandedMsg } from "./ui";
 import { t } from "./words";
+import { isSampleHead, SAMPLE_NO_SEND } from "../../../lib/sample-send";
 
 // The company identity (P-60) is the shell's own sheet and the void's reason (K6) the shell's reason dialog: both are generated blocks (app/ui/generated/_shell) that also hold the design's sample text for other
 // sheets, so each loads on demand, when its sheet opens, and not with the route (client-bundle.test.ts reads static imports only).
@@ -55,7 +56,7 @@ const FIELD_ID = (k: string): string => (k.startsWith("route:") ? "pg-f-route0" 
 
 const sizeText = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
 
-export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
+export function Agreement({ office, toast, jobId, role, timeZone }: { office: Bag; toast?: { show: (text: string, undo?: (() => void) | null) => void }; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload, reloadCompany } = useAgreementData(jobId, role);
@@ -74,7 +75,8 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
   uiRef.current = ui;
   const key = useRef(newKey());
   const file = useRef<FileLike | null>(null);
-  const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
+  // The office popup manager's toast (app/routes/project-*.tsx passes it beside the frame bag, from useOffice()).
+  const toastOf = toast;
   const toastRef = useRef(toastOf);
   toastRef.current = toastOf;
   const say = useCallback((text: string) => toastRef.current?.show(text, null), []);
@@ -248,7 +250,7 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
         const m = shownRef.current[id];
         if (m?.uri) window.location.href = m.uri;
       },
-      openSend: (purpose) => setSending(purpose ?? "agreement"),
+      openSend: (purpose) => (isSampleHead(dataRef.current.head) ? say(SAMPLE_NO_SEND) : setSending(purpose ?? "agreement")),
       openRetire: () => setRetiring(true),
       clearRefuse: () => setUi((u) => ({ ...u, refuse: "" })),
       notice: say,

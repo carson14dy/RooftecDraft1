@@ -333,6 +333,32 @@ describe.skipIf(!hasDatabase)("A41: the watched ring and the storm-day notice", 
     }
   }, 180_000);
 
+  it("leaves the sample storm out of the ring and the notice: a real report on another day near the same address still counts", async () => {
+    const SAMPLE_DAY = "2025-09-10";
+    const REAL_DAY = "2025-09-12";
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query(
+        `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary, office)
+         values ('us-sd-sioux-falls', 'spc_daily', 'spc_daily:a41:sample-storm', 'hail', $1, 1.75, 'in', st_setsrid(st_makepoint($2, $3), 4326)::geography, true, 'FSD')`,
+        [AT(SAMPLE_DAY), LON, LAT],
+      );
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    expect((await w.pool.query("select sample from storm_report where source_key = 'spc_daily:a41:sample-storm'")).rows).toEqual([{ sample: true }]);
+    await hail(REAL_DAY, 0, 1.75);
+    expect((await ring(w.ownerA, REAL_DAY)).addresses.map((a) => a.propertyId)).toContain(nearA); // the control: a real report rings the watched address
+    expect((await ring(w.ownerA, SAMPLE_DAY)).addresses).toEqual([]);
+    expect((await ring(w.ownerA, SAMPLE_DAY)).unknownSize).toEqual([]);
+    const sent = await noticeRows();
+    expect(await noticeStormDay(w.pool, SAMPLE_DAY)).toBe(0);
+    expect(await noticeRows()).toBe(sent);
+  });
+
   it("marks a day sent only when a notice was delivered: a company with no Owner or Admin is left unmarked and told once someone is there", async () => {
     const company = (await w.pool.query<{ id: string }>("insert into company (name) values ('No Owner Co') returning id")).rows[0]!.id;
     const prop = await property(company, "5 Ring Test Ave", NEAR);

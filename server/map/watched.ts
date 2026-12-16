@@ -111,7 +111,7 @@ export async function ringOf(c: pg.PoolClient, day: string, km: number = alertKm
             min(st_distance(p.location, r.location)) filter (where r.magnitude is null) as nearest_unknown_m
        from watched_address wa
        join property p on p.company_id = wa.company_id and p.id = wa.property_id and p.location is not null
-       join storm_report r on r.region_key = $4::text and r.kind = 'hail' and st_dwithin(p.location, r.location, $2::float8 * 1000) and ${REPORT_DAY} = $1::date and ${notSuperseded("$4")}
+       join storm_report r on r.region_key = $4::text and r.kind = 'hail' and st_dwithin(p.location, r.location, $2::float8 * 1000) and not r.sample and ${REPORT_DAY} = $1::date and ${notSuperseded("$4")}
       where ($5::uuid is null or wa.area_id = $5::uuid or ($6::boolean and wa.area_id is null))
         and (select e.kind from watched_address_event e where e.watched_address_id = wa.id order by e.seq desc limit 1) = 'started'
       group by wa.id, wa.property_id, p.address_line, p.city

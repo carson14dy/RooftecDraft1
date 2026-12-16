@@ -1,0 +1,72 @@
+{
+  "format": "rooftec-studio-project",
+  "version": 1,
+  "name": "Synthetic cul-de-sac home, lot 3 (two-story), not a real property",
+  "savedAt": "2026-12-15T12:00:00.000Z",
+  "measured": {
+    "areaSqft": 1586.48,
+    "squares": 15.86,
+    "eaveFt": 152.0,
+    "rakeFt": 0,
+    "ridgeFt": 10.0,
+    "hipFt": 99.0,
+    "valleyFt": 0,
+    "category": "asphalt"
+  },
+  "waste": {
+    "pct": 10,
+    "source": "suggested"
+  },
+  "house": {
+    "source": "glb",
+    "fileName": "house.glb",
+    "units": "m"
+  },
+  "measure": {
+    "id": "synthetic-missoula-culdesac-lot-03",
+    "tier": "synthetic model",
+    "version": 1,
+    "gauges": {
+      "main-front": 6,
+      "main-back": 6,
+      "main-right": 6,
+      "main-left": 6
+    }
+  },
+  "job": {
+    "location": null,
+    "lat": null,
+    "lon": null,
+    "tz": "America/Denver"
+  },
+  "sample": {
+    "synthetic": true,
+    "note": "Synthetic sample house, not a real property. Every number is measured from the model built by scripts/sample-house/culdesac.py.",
+    "planes": [
+      {
+        "id": "main-front",
+        "name": "Main roof, front",
+        "pitchIn12": 6.0,
+        "areaSqft": 488.86
+      },
+      {
+        "id": "main-back",
+        "name": "Main roof, back",
+        "pitchIn12": 6.0,
+        "areaSqft": 488.86
+      },
+      {
+        "id": "main-right",
+        "name": "Main roof, right hip end",
+        "pitchIn12": 6.0,
+        "areaSqft": 304.38
+      },
+      {
+        "id": "main-left",
+        "name": "Main roof, left hip end",
+        "pitchIn12": 6.0,
+        "areaSqft": 304.38
+      }
+    ]
+  }
+}
